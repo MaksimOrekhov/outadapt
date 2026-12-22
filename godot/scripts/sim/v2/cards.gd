@@ -42,7 +42,7 @@ func can_start() -> bool:
 			continue
 		var center := position(cell)
 		for point in _route.order:
-			if center.distance_to(point) <= Rules.REACH[kind]:
+			if center.distance_to(point) <= Rules.reach(towers[cell]):
 				return true
 	return false
 

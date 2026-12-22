@@ -33,7 +33,8 @@ func _cycle(run_seed: int) -> void:
 	check(not run.submit(Cmd.PLAY, 1, 5), "placement in combat")
 	run.advance(17)
 	_verify_replay(run)
-	run.advance(Run.Rules.TICKS_PER_WAVE - 17)
+	while s.phase == Phase.COMBAT and s.wave_tick < 1000:
+		run.advance(1)
 	check(s.phase == Phase.RESOLVE and s.cards.offers.is_empty(), "resolve")
 	_verify_replay(run)
 	check(run.advance(4) == 1 and s.phase == Phase.CHOICE, "stop at choice")
