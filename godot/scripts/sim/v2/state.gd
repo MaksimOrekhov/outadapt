@@ -13,6 +13,7 @@ var hp := Rules.HP
 var rewards := 0
 var route := TDMap.build(0, Rules.MAP_ID, TDMap.CLASSIC_WAYPOINTS)
 var cards := Cards.new(route)
+var history: Array[Dictionary] = []
 var streams := {}
 var combat: Combat
 var seed_value: int
@@ -36,5 +37,6 @@ func snapshot() -> Dictionary:
 		"phase": Phase.keys()[phase], "tick": tick, "wave": wave,
 		"wave_tick": wave_tick, "hp": hp, "cards": cards.snapshot(),
 		"combat": combat.snapshot() if combat else {},
+		"history": history.duplicate(true),
 		"rewards": rewards,
 	}

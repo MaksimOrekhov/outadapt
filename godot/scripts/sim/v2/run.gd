@@ -30,8 +30,32 @@ func options(id: int, cell: int) -> Array:
 	return []
 
 
+func can_undo() -> bool:
+	return state.phase == Phase.PREPARE and not state.history.is_empty()
+
+
 func submit(action: String, id: int = -1, cell: int = -1, branch: String = "") -> bool:
+	# Only hand and towers can change during preparation. Keep the reward boundary,
+	# instance allocator, RNG and command journal outside the reversible state.
+	var before := {}
+	if state.phase == Phase.PREPARE and action in [Cmd.PLAY, Cmd.RELEASE, Cmd.AIM]:
+		before = {"hand": state.cards.hand.duplicate(true), "towers": state.cards.towers.duplicate(true)}
+	if not _apply(action, id, cell, branch):
+		return false
+	if not before.is_empty():
+		state.history.append(before)
+	_entries.append({"tick": state.tick, "action": action, "id": id, "cell": cell, "branch": branch})
+	return true
+
+
+func _apply(action: String, id: int, cell: int, branch: String) -> bool:
 	match action:
+		Cmd.UNDO:
+			if not can_undo() or id != -1 or cell != -1 or branch != "":
+				return false
+			var previous: Dictionary = state.history.pop_back()
+			state.cards.hand = previous.hand
+			state.cards.towers = previous.towers
 		Cmd.PLAY:
 			if state.phase != Phase.PREPARE or not state.cards.play(id, cell, branch):
 				return false
@@ -46,6 +70,8 @@ func submit(action: String, id: int = -1, cell: int = -1, branch: String = "") -
 			var tower: Dictionary = state.cards.towers.get(cell, {})
 			if tower.is_empty() or branch not in Rules.modes(tower.kind):
 				return false
+			if tower.get("mode", "first") == branch:
+				return false
 			tower.mode = branch
 			if state.phase == Phase.COMBAT:
 				state.combat.guns[cell].mode = branch
@@ -54,6 +80,7 @@ func submit(action: String, id: int = -1, cell: int = -1, branch: String = "") -
 				return false
 			if not state.cards.can_start():
 				return false
+			state.history.clear()
 			state.combat = State.Combat.new(state.cards, state.route, state.wave)
 			state.phase = Phase.COMBAT
 		Cmd.ACCEPT:
@@ -68,7 +95,6 @@ func submit(action: String, id: int = -1, cell: int = -1, branch: String = "") -
 			state.phase = Phase.PREPARE
 		_:
 			return false
-	_entries.append({"tick": state.tick, "action": action, "id": id, "cell": cell, "branch": branch})
 	return true
 
 

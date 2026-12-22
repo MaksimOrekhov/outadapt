@@ -1,8 +1,8 @@
 extends RefCounted
 
 const RULESET := "outadapt.v2"
-const STATE_VERSION := 3
-const LOG_VERSION := 3
+const STATE_VERSION := 4
+const LOG_VERSION := 4
 const CONTENT_VERSION := 3
 const SAVE_ROOT := "user://outadapt/v2/"
 const MAP_ID := "map.forest"
