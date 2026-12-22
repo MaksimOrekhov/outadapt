@@ -19,6 +19,9 @@ const LABELS := {
 
 var run := Run.new(21)
 var speed := 1
+var paused := false
+var pause_button := Button.new()
+var forecast := Label.new()
 var info := Label.new()
 var hint := Label.new()
 var action := Button.new()
@@ -45,11 +48,14 @@ func _ready() -> void:
 		button.text = "×%d" % rate
 		button.pressed.connect(func(): speed = rate)
 		controls.add_child(button)
+	controls.add_child(pause_button)
+	pause_button.pressed.connect(_pause)
 	undo_button.text = "Отменить"
 	undo_button.tooltip_text = "Последнее действие подготовки (Ctrl+Z)"
 	controls.add_child(undo_button)
 	undo_button.pressed.connect(_undo)
 	panel.add_child(hint)
+	panel.add_child(forecast)
 	row.position = ORIGIN + Vector2(0, TDConfig.ROWS * CELL + 12)
 	add_child(row)
 	_refresh()
@@ -133,7 +139,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		_refresh()
 
 
+func _pause() -> void:
+	if run.state.phase == Phase.COMBAT:
+		paused = not paused
+		_refresh()
+
+
 func _physics_process(_delta: float) -> void:
+	if paused:
+		return
 	var previous := run.state.phase
 	var advanced := false
 	for i in speed:
@@ -174,11 +188,18 @@ func _refresh() -> void:
 	for button in row.get_children():
 		row.remove_child(button)
 		button.queue_free()
+	pause_button.disabled = s.phase != Phase.COMBAT
+	pause_button.text = "Продолжить" if paused else "Пауза"
+	forecast.text = ""
 	undo_button.disabled = not run.can_undo()
 	action.disabled = false
 	hint.text = ""
 	match s.phase:
 		Phase.PREPARE:
+			var groups := PackedStringArray()
+			for group in R.forecast(s.wave):
+				groups.append("%s ×%d (−%d)" % [R.TYPES[group.kind].label, group.count, group.loss])
+			forecast.text = "Потери за проход одного врага   " + " → ".join(groups)
 			action.text = "Запустить волну"
 			action.disabled = not s.cards.can_start()
 			hint.text = "Выберите карту и подсвеченную клетку. Для старта нужна атакующая башня у дороги."
@@ -206,6 +227,9 @@ func _refresh() -> void:
 			_cards(s.cards.offers)
 		Phase.WON, Phase.LOST:
 			action.text = "Повторить"
+			hint.text = "Крепость пала."
+			if s.phase == Phase.WON:
+				hint.text = "Крепость устояла. " + ("Страж прошёл (−5)." if s.combat.guardian_passed else "Страж уничтожен.")
 		_:
 			action.text = "Волна идёт"
 			hint.text = "Нажмите на башню для смены приоритета."
@@ -248,7 +272,10 @@ func _draw() -> void:
 		for e in s.combat.enemies:
 			var point: Vector2 = ORIGIN + e.at * CELL
 			var color := Color.ORANGE if e.burn > s.wave_tick else Color.INDIAN_RED
-			draw_circle(point, 11, color)
+			var radius: int = {"fast": 8, "heavy": 13, "elite": 14, "guardian": 18}.get(e.kind, 11)
+			draw_circle(point, radius, color)
+			if radius > 11:
+				draw_circle(point, radius, Color.BISQUE, false, 3)
 			if s.combat.slow(e) > 0:
 				draw_circle(point, 12, Color.SKY_BLUE, false, 2)
 			if e.mark > s.wave_tick:

@@ -87,7 +87,7 @@ func _boundaries() -> void:
 	_replay(run)
 	run.submit(C.START)
 	run.advance(1000)
-	check(run.state.phase == Run.Phase.WON and not run.submit(C.UNDO), "terminal")
+	check(run.state.phase == Run.Phase.CHOICE and not run.submit(C.UNDO), "second choice locked")
 	_replay(run)
 
 

@@ -187,7 +187,7 @@ func _compare() -> void:
 			run.state.cards.towers[cell] = tower(kind, 3, R.BRANCHES[kind][1])
 			check(run.submit(C.START), "placement start")
 			run.advance(1000)
-			check(run.state.phase == Run.Phase.WON, "group finished")
+			check(run.state.phase == Run.Phase.CHOICE, "group finished")
 			losses.append(R.HP - run.state.hp)
 		print(kind, " leaks on short / straight line: ", losses)
 	for layout in [[5, 6, 7, 8], [44, 60, 43, 59], [30, 43, 46, 44], [34, 50, 36, 35]]:
@@ -199,5 +199,5 @@ func _compare() -> void:
 		check(run.submit(C.PLAY, 6, layout[0]), "double")
 		run.submit(C.START)
 		run.advance(1000)
-		check(run.state.phase == Run.Phase.WON, "complete layout")
+		check(run.state.phase == Run.Phase.CHOICE, "complete layout")
 		print(layout, " leaks ", R.HP - run.state.hp)

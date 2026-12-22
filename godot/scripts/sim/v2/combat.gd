@@ -9,15 +9,21 @@ var events: Array[Dictionary] = []
 var guns := {}
 var tick := 0
 var remaining := 0
-var spawn_hp := 0
+var groups: Array[Dictionary]
+var arrivals: Array[Dictionary] = []
+var group_index := 0
+var in_group := 0
+var guardian_passed := false
+var breaches: Array[int] = []
 var serial := 0
 var route: TDMap
 
 
 func _init(cards: Cards, path: TDMap, wave: int) -> void:
 	route = path
-	remaining = R.GROUPS[wave - 1][0]
-	spawn_hp = R.GROUPS[wave - 1][1]
+	groups = R.forecast(wave)
+	for group in groups:
+		remaining += group.count
 	var cells := cards.towers.keys()
 	cells.sort()
 	for cell in cells:
@@ -29,7 +35,8 @@ func _init(cards: Cards, path: TDMap, wave: int) -> void:
 
 
 func snapshot() -> Dictionary:
-	return {"tick": tick, "remaining": remaining, "spawn_hp": spawn_hp, "serial": serial,
+	return {"tick": tick, "remaining": remaining, "arrivals": arrivals.duplicate(true),
+		"group": group_index, "in_group": in_group, "guardian_passed": guardian_passed, "serial": serial,
 		"guns": guns.duplicate(true), "enemies": enemies.duplicate(true), "zones": zones.duplicate(true)}
 
 
@@ -55,7 +62,7 @@ func _connect_generators() -> void:
 
 func spawn(hp: float, distance := 0.0, cover := 0) -> Dictionary:
 	serial += 1
-	var e := {"id": serial, "hp": hp, "max_hp": hp, "d": distance, "at": route.pos_at(distance),
+	var e := {"id": serial, "kind": "basic", "speed": 1.0, "loss": 1, "hp": hp, "max_hp": hp, "d": distance, "at": route.pos_at(distance),
 		"cover": cover, "mark": 0, "slows": {}, "brittle": 0, "burn": 0, "source": -1,
 		"forge": 0, "spread": 0, "spread_source": -1, "next_burn": 0}
 	enemies.append(e)
@@ -232,12 +239,29 @@ func _heat(zone: Dictionary) -> void:
 			_ignite(guns[zone.cell], e, true)
 
 
-func step() -> int:
+func _spawn_due() -> void:
+	if remaining == 0:
+		return
+	var group := groups[group_index]
+	if tick != group.first + in_group * group.gap:
+		return
+	var e := spawn(group.hp)
+	e.kind = group.kind
+	e.speed = group.speed
+	e.loss = group.loss
+	arrivals.append({"id": e.id, "tick": tick, "kind": e.kind, "loss": e.loss})
+	remaining -= 1
+	in_group += 1
+	if in_group == group.count:
+		group_index += 1
+		in_group = 0
+
+
+func step() -> void:
 	tick += 1
 	events.clear()
-	if remaining > 0 and (tick - 1) % R.SPAWN_GAP == 0:
-		spawn(spawn_hp)
-		remaining -= 1
+	breaches.clear()
+	_spawn_due()
 	for zone in zones.duplicate():
 		if zone.end <= tick:
 			zones.erase(zone)
@@ -252,15 +276,15 @@ func step() -> int:
 			var e := target(gun)
 			if not e.is_empty():
 				shoot(gun, e)
-	var leaks := 0
 	for i in range(enemies.size() - 1, -1, -1):
 		var e := enemies[i]
 		if e.hp <= 0:
 			enemies.remove_at(i)
 			continue
-		e.d += R.STEP * (1.0 - slow(e))
+		e.d += R.STEP * e.speed * (1.0 - slow(e))
 		e.at = route.pos_at(e.d)
 		if e.d >= route.length:
-			leaks += 1
+			breaches.append(e.loss)
+			if e.kind == "guardian":
+				guardian_passed = true
 			enemies.remove_at(i)
-	return leaks

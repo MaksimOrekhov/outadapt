@@ -91,7 +91,7 @@ func _rewards() -> void:
 		check(cards.hand.back() == pick and cards.offers.is_empty(), "chosen ID preserved")
 		run.submit(C.START)
 		run.advance(1000)
-		check(run.state.phase == Run.Phase.WON and cards.offers.is_empty(), "no final reward")
+		check(run.state.phase == Run.Phase.CHOICE and not cards.offers.is_empty(), "second reward")
 		var copy := Run.new(run_seed)
 		check(copy.replay(run.journal(), 4) and copy.state.snapshot() == run.state.snapshot(), "repeat")
 
@@ -138,9 +138,9 @@ func _exhaustion() -> void:
 	var hp := run.state.hp
 	cards.towers.clear()
 	cards.towers[5] = {"kind": R.BALLISTA, "level": 1, "branch": "", "mods": []}
-	var expected: int = R.GROUPS[1][0] - 1
+	var expected: int = R.forecast(2)[0].count - 1
 	run.submit(C.START)
-	run.state.combat.spawn_hp = 10000
+	run.state.combat.groups[0].hp = 10000
 	run.advance(1000)
 	check(not cards.fortified and run.state.hp == hp - expected, "one leak absorbed")
 
