@@ -49,7 +49,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/godot"
           curl -fsSL -o "$RUNNER_TEMP/godot.zip" \
             "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${{ matrix.archive }}"
-          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            pwsh -NoProfile -Command 'Expand-Archive -LiteralPath "$env:RUNNER_TEMP/godot.zip" -DestinationPath "$env:RUNNER_TEMP/godot" -Force -ErrorAction Stop'
+          else
+            unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          fi
 
       - name: Run headless checks
         working-directory: godot
