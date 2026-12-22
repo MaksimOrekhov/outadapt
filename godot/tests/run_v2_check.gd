@@ -28,21 +28,22 @@ func _cycle(run_seed: int) -> void:
 	for invalid in ["buy", "sell", "vaccine", "lure", "finish_wave", Cmd.ACCEPT]:
 		check(not run.submit(invalid), invalid)
 	check(run.journal().entries.is_empty(), "invalid commands not recorded")
-	check(run.submit(Cmd.PLACE) and run.submit(Cmd.START), "prepare")
+	check(run.submit(Cmd.PLAY, 1, 5) and run.submit(Cmd.START), "prepare")
 	check(not run.submit(Cmd.START) and not run.submit(Cmd.ACCEPT), "combat guards")
-	check(not run.submit(Cmd.PLACE), "placement in combat")
+	check(not run.submit(Cmd.PLAY, 1, 5), "placement in combat")
 	run.advance(17)
 	_verify_replay(run)
 	run.advance(Run.Rules.TICKS_PER_WAVE - 17)
-	check(s.phase == Phase.RESOLVE and s.pending_offer == -1, "resolve")
+	check(s.phase == Phase.RESOLVE and s.cards.offers.is_empty(), "resolve")
 	_verify_replay(run)
 	check(run.advance(4) == 1 and s.phase == Phase.CHOICE, "stop at choice")
 	var pending := s.snapshot()
 	check(run.advance(4) == 0 and s.snapshot() == pending, "no second resolve")
-	check(run.submit(Cmd.ACCEPT) and not run.submit(Cmd.ACCEPT), "one reward")
+	var chosen: int = s.cards.offers[0].id
+	check(run.submit(Cmd.ACCEPT, chosen) and not run.submit(Cmd.ACCEPT, chosen), "one reward")
 	check(run.submit(Cmd.START), "second wave")
 	run.advance(1000)
-	check(s.phase == Phase.WON and s.rewards == 1 and s.pending_offer == -1, "win")
+	check(s.phase == Phase.WON and s.rewards == 1 and s.cards.offers.is_empty(), "win")
 	check(not run.submit(Cmd.ACCEPT) and run.advance(1) == 0, "win terminal")
 	_verify_replay(run)
 	var bad := run.journal()
@@ -69,12 +70,12 @@ func _verify_replay(run: Run) -> void:
 func _loss() -> void:
 	var run := Run.new(42)
 	run.state.hp = 1
-	run.submit(Cmd.PLACE)
+	run.submit(Cmd.PLAY, 1, 5)
 	run.submit(Cmd.START)
 	run.advance(1000)
 	check(run.state.phase == Phase.LOST and run.state.hp == 0, "lethal")
 	check(not run.submit(Cmd.ACCEPT) and not run.submit(Cmd.START), "loss terminal")
-	check(run.advance(4) == 0 and run.state.pending_offer == -1, "no offer after loss")
+	check(run.advance(4) == 0 and run.state.cards.offers.is_empty(), "no offer after loss")
 
 
 func _isolation() -> void:

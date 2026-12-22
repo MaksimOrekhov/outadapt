@@ -21,27 +21,43 @@ func journal() -> Dictionary:
 	}
 
 
-func submit(action: String) -> bool:
+# Hand and phase checks are shared by the client and headless agents.
+func options(id: int, cell: int) -> Array:
+	if state.phase == Phase.PREPARE:
+		for card in state.cards.hand:
+			if card.id == id:
+				return state.cards.options(card.kind, cell)
+	return []
+
+
+func submit(action: String, id: int = -1, cell: int = -1, branch: String = "") -> bool:
 	match action:
-		Cmd.PLACE:
-			if state.phase != Phase.PREPARE or state.placed:
+		Cmd.PLAY:
+			if state.phase != Phase.PREPARE or not state.cards.play(id, cell, branch):
 				return false
-			state.placed = true
+		Cmd.RELEASE:
+			if state.phase != Phase.PREPARE or cell != -1 or branch != "":
+				return false
+			if not state.cards.release(id):
+				return false
 		Cmd.START:
-			if state.phase != Phase.PREPARE or not state.placed:
+			if state.phase != Phase.PREPARE or id != -1 or cell != -1 or branch != "":
+				return false
+			if not state.cards.can_start():
 				return false
 			state.phase = Phase.COMBAT
 		Cmd.ACCEPT:
-			if state.phase != Phase.CHOICE or state.pending_offer < 0:
+			if state.phase != Phase.CHOICE or cell != -1 or branch != "":
 				return false
-			state.pending_offer = -1
+			if not state.cards.accept(id):
+				return false
 			state.rewards += 1
 			state.wave += 1
 			state.wave_tick = 0
 			state.phase = Phase.PREPARE
 		_:
 			return false
-	_entries.append({"tick": state.tick, "action": action})
+	_entries.append({"tick": state.tick, "action": action, "id": id, "cell": cell, "branch": branch})
 	return true
 
 
@@ -64,6 +80,8 @@ func _combat_tick() -> void:
 		return
 	# Temporary one-group pressure probe, independent of the legacy combat model.
 	var leaks := 1 + int(state.streams.combat.next() * Rules.LEAK_VARIANTS)
+	if state.cards.absorb_normal_leak():
+		leaks -= 1
 	state.hp = maxi(0, state.hp - leaks)
 	state.phase = Phase.LOST if state.hp == 0 else Phase.RESOLVE
 
@@ -72,7 +90,7 @@ func _resolve() -> void:
 	if state.wave == Rules.WAVES:
 		state.phase = Phase.WON
 	else:
-		state.pending_offer = int(state.streams.offers.next() * Rules.OFFER_VARIANTS)
+		state.cards.generate(state.streams.offers)
 		state.phase = Phase.CHOICE
 
 
@@ -98,6 +116,12 @@ func replay(record: Dictionary, speed: int = 1) -> bool:
 	for entry in record.entries:
 		if not entry is Dictionary or not entry.get("action") is String:
 			return false
-		if not _advance_to(entry.get("tick"), speed) or not submit(entry.action):
+		for key in ["id", "cell"]:
+			var n: Variant = entry.get(key)
+			if typeof(n) not in [TYPE_INT, TYPE_FLOAT] or n != int(n):
+				return false
+		if not entry.get("branch") is String or not _advance_to(entry.get("tick"), speed):
+			return false
+		if not submit(entry.action, int(entry.id), int(entry.cell), entry.branch):
 			return false
 	return _advance_to(record.get("tick"), speed)
