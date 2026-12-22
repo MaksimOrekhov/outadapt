@@ -44,7 +44,7 @@ func _hand() -> void:
 	check(not run.submit(C.PLAY, 6, 6), "incompatible modifier")
 	check(run.submit(C.PLAY, 1, 5), "build")
 	check(not run.submit(C.PLAY, 1, 4), "spent instance")
-	check(not run.submit(C.PLAY, 3, 5), "replacement awaits #24")
+	check(not run.submit(C.PLAY, 3, 5), "replacement forbidden")
 	check(run.submit(C.PLAY, 2, 5), "duplicate level II")
 	check(run.options(5, 5) == ["sniper", "pierce"], "available forks")
 	check(not run.submit(C.PLAY, 5, 5) and not run.submit(C.PLAY, 5, 5, "coil"), "branch required")

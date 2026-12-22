@@ -22,6 +22,7 @@ var speed := 1
 var info := Label.new()
 var hint := Label.new()
 var action := Button.new()
+var undo_button := Button.new()
 var row := HBoxContainer.new()
 var controls := HBoxContainer.new()
 const MODES := {"first": "Первый", "strong": "Сильнейший", "fresh": "Без эффекта", "marked": "Метка"}
@@ -44,6 +45,10 @@ func _ready() -> void:
 		button.text = "×%d" % rate
 		button.pressed.connect(func(): speed = rate)
 		controls.add_child(button)
+	undo_button.text = "Отменить"
+	undo_button.tooltip_text = "Последнее действие подготовки (Ctrl+Z)"
+	controls.add_child(undo_button)
+	undo_button.pressed.connect(_undo)
 	panel.add_child(hint)
 	row.position = ORIGIN + Vector2(0, TDConfig.ROWS * CELL + 12)
 	add_child(row)
@@ -73,7 +78,18 @@ func _play(branch: String) -> void:
 		_select(-1)
 
 
+func _undo() -> void:
+	if run.submit(C.UNDO):
+		_select(-1)
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and run.can_undo():
+		if event.is_command_or_control_pressed() and not event.shift_pressed and not event.alt_pressed:
+			if event.keycode == KEY_Z or event.physical_keycode == KEY_Z:
+				get_viewport().set_input_as_handled()
+				_undo()
+				return
 	if event.is_action_pressed("ui_cancel"):
 		_select(-1)
 	if not event is InputEventMouseButton or not event.pressed:
@@ -95,6 +111,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not modes.is_empty():
 				var next: String = modes[(modes.find(tower.get("mode", "first")) + 1) % modes.size()]
 				if run.submit(C.AIM, -1, target, next):
+					undo_button.disabled = not run.can_undo()
 					hint.text = LABELS[tower.kind] + " · " + MODES[next]
 					queue_redraw()
 		return
@@ -157,6 +174,7 @@ func _refresh() -> void:
 	for button in row.get_children():
 		row.remove_child(button)
 		button.queue_free()
+	undo_button.disabled = not run.can_undo()
 	action.disabled = false
 	hint.text = ""
 	match s.phase:
