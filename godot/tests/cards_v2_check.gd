@@ -136,8 +136,11 @@ func _exhaustion() -> void:
 	run.submit(C.ACCEPT, cards.offers[0].id)
 	check(cards.fortified and cards.hand.size() == size, "automatic shield")
 	var hp := run.state.hp
-	var expected := int(TDRng.new(run.state.streams.combat.a).next() * R.LEAK_VARIANTS)
+	cards.towers.clear()
+	cards.towers[5] = {"kind": R.BALLISTA, "level": 1, "branch": "", "mods": []}
+	var expected: int = R.GROUPS[1][0] - 1
 	run.submit(C.START)
+	run.state.combat.spawn_hp = 10000
 	run.advance(1000)
 	check(not cards.fortified and run.state.hp == hp - expected, "one leak absorbed")
 
@@ -168,7 +171,9 @@ func _scene_check() -> void:
 	scene.row.get_child(0).pressed.emit()
 	check(scene.run.state.cards.towers[5].branch == "sniper", "branch applied")
 	scene.action.pressed.emit()
-	for i in R.TICKS_PER_WAVE + 1:
+	for i in 1000:
+		if scene.run.state.phase == Run.Phase.CHOICE:
+			break
 		scene._physics_process(0.016)
 	check(scene.action.disabled and scene.row.get_child_count() == 3, "select before confirm")
 	scene.row.get_child(0).pressed.emit()

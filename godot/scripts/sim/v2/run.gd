@@ -40,17 +40,28 @@ func submit(action: String, id: int = -1, cell: int = -1, branch: String = "") -
 				return false
 			if not state.cards.release(id):
 				return false
+		Cmd.AIM:
+			if state.phase not in [Phase.PREPARE, Phase.COMBAT] or id != -1:
+				return false
+			var tower: Dictionary = state.cards.towers.get(cell, {})
+			if tower.is_empty() or branch not in Rules.modes(tower.kind):
+				return false
+			tower.mode = branch
+			if state.phase == Phase.COMBAT:
+				state.combat.guns[cell].mode = branch
 		Cmd.START:
 			if state.phase != Phase.PREPARE or id != -1 or cell != -1 or branch != "":
 				return false
 			if not state.cards.can_start():
 				return false
+			state.combat = State.Combat.new(state.cards, state.route, state.wave)
 			state.phase = Phase.COMBAT
 		Cmd.ACCEPT:
 			if state.phase != Phase.CHOICE or cell != -1 or branch != "":
 				return false
 			if not state.cards.accept(id):
 				return false
+			state.combat = null
 			state.rewards += 1
 			state.wave += 1
 			state.wave_tick = 0
@@ -76,14 +87,16 @@ func advance(budget: int) -> int:
 
 func _combat_tick() -> void:
 	state.wave_tick += 1
-	if state.wave_tick < Rules.TICKS_PER_WAVE:
-		return
-	# Temporary one-group pressure probe, independent of the legacy combat model.
-	var leaks := 1 + int(state.streams.combat.next() * Rules.LEAK_VARIANTS)
-	if state.cards.absorb_normal_leak():
+	var battle := state.combat
+	var leaks := battle.step()
+	if leaks > 0 and state.cards.absorb_normal_leak():
 		leaks -= 1
 	state.hp = maxi(0, state.hp - leaks)
-	state.phase = Phase.LOST if state.hp == 0 else Phase.RESOLVE
+	if state.hp == 0:
+		state.phase = Phase.LOST
+	elif battle.remaining == 0 and battle.enemies.is_empty():
+		state.cards.fortified = false
+		state.phase = Phase.RESOLVE
 
 
 func _resolve() -> void:

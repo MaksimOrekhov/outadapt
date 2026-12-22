@@ -24,8 +24,11 @@ var hint := Label.new()
 var action := Button.new()
 var row := HBoxContainer.new()
 var controls := HBoxContainer.new()
+const MODES := {"first": "Первый", "strong": "Сильнейший", "fresh": "Без эффекта", "marked": "Метка"}
+var flashes := []
 var selected := -1
 var target := -1
+var preview_cell := -1
 
 
 func _ready() -> void:
@@ -59,6 +62,7 @@ func _act() -> void:
 
 
 func _select(id: int) -> void:
+	preview_cell = -1
 	selected = id
 	target = -1
 	_refresh()
@@ -76,13 +80,36 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.button_index == MOUSE_BUTTON_RIGHT:
 		_select(-1)
-	if event.button_index != MOUSE_BUTTON_LEFT or selected < 0:
+	if event.button_index != MOUSE_BUTTON_LEFT:
 		return
 	var pos := Vector2i(((event.position - ORIGIN) / CELL).floor())
 	if not Rect2i(0, 0, TDConfig.COLS, TDConfig.ROWS).has_point(pos):
 		return
 	target = pos.y * TDConfig.COLS + pos.x
+	if target != preview_cell:
+		preview_cell = -1
+	if selected < 0:
+		var tower: Dictionary = run.state.cards.towers.get(target, {})
+		if not tower.is_empty():
+			var modes := R.modes(tower.kind)
+			if not modes.is_empty():
+				var next: String = modes[(modes.find(tower.get("mode", "first")) + 1) % modes.size()]
+				if run.submit(C.AIM, -1, target, next):
+					hint.text = LABELS[tower.kind] + " · " + MODES[next]
+					queue_redraw()
+		return
 	var choices := run.options(selected, target)
+	if selected >= 0 and run.state.cards.towers.has(target) and not choices.is_empty():
+		for card in run.state.cards.hand:
+			if card.id == selected and card.kind == R.RANGE:
+				var base: Dictionary = run.state.cards.towers[target]
+				var upgraded := base.duplicate(true)
+				upgraded.mods.append(R.RANGE)
+				if preview_cell != target:
+					preview_cell = target
+					hint.text = "Дальнобой · %d · Радиус %.1f → %.1f, базовый интервал %d → %d тактов. Повторите клик." % [
+						target, R.reach(base), R.reach(upgraded), R.period(base), R.period(upgraded)]
+					return
 	if choices == [""]:
 		_play("")
 	else:
@@ -91,7 +118,19 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(_delta: float) -> void:
 	var previous := run.state.phase
-	if run.advance(speed) > 0:
+	var advanced := false
+	for i in speed:
+		if run.advance(1) == 0:
+			break
+		advanced = true
+		if run.state.phase in [Phase.COMBAT, Phase.RESOLVE]:
+			for hit in run.state.combat.events:
+				if hit.tag in ["main", "chain", "repeat"]:
+					flashes.append(hit)
+	if advanced:
+		flashes = flashes.filter(func(hit): return run.state.wave_tick - hit.tick < 9)
+		if run.state.phase != Phase.COMBAT:
+			flashes.clear()
 		if previous != run.state.phase:
 			_refresh()
 		else:
@@ -151,6 +190,7 @@ func _refresh() -> void:
 			action.text = "Повторить"
 		_:
 			action.text = "Волна идёт"
+			hint.text = "Нажмите на башню для смены приоритета."
 			action.disabled = true
 	queue_redraw()
 
@@ -185,5 +225,19 @@ func _draw() -> void:
 			for i in t.mods.size():
 				draw_circle(corner + Vector2(12 + i * 8, 34), 3, Color.GOLD)
 	if s.phase == Phase.COMBAT:
-		var distance := s.route.length * s.wave_tick / R.TICKS_PER_WAVE
-		draw_circle(ORIGIN + s.route.pos_at(distance) * CELL, 10, Color("#b83730"))
+		for zone in s.combat.zones:
+			draw_circle(ORIGIN + zone.at * CELL, R.FIRE_RADIUS * CELL, Color("#fb802851"))
+		for e in s.combat.enemies:
+			var point: Vector2 = ORIGIN + e.at * CELL
+			var color := Color.ORANGE if e.burn > s.wave_tick else Color.INDIAN_RED
+			draw_circle(point, 11, color)
+			if s.combat.slow(e) > 0:
+				draw_circle(point, 12, Color.SKY_BLUE, false, 2)
+			if e.mark > s.wave_tick:
+				draw_circle(point, 15, Color.GOLD, false, 2)
+			draw_line(point + Vector2(-12, -16), point + Vector2(12, -16), Color.BLACK, 4)
+			draw_line(point + Vector2(-12, -16), point + Vector2(24 * e.hp / e.max_hp - 12, -16), Color.GREEN, 3)
+		for hit in flashes:
+			var start: Vector2 = s.combat.guns[hit.cell].at
+			var color := Color.SKY_BLUE if hit.tag == "chain" else Color.GOLD
+			draw_line(ORIGIN + start * CELL, ORIGIN + hit.position * CELL, color, 2)

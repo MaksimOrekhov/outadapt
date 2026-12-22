@@ -2,6 +2,7 @@ extends RefCounted
 
 const Rules = preload("rules.gd")
 const Cards = preload("cards.gd")
+const Combat = preload("combat.gd")
 enum Phase { PREPARE, COMBAT, RESOLVE, CHOICE, WON, LOST }
 
 var phase := Phase.PREPARE
@@ -13,6 +14,7 @@ var rewards := 0
 var route := TDMap.build(0, Rules.MAP_ID, TDMap.CLASSIC_WAYPOINTS)
 var cards := Cards.new(route)
 var streams := {}
+var combat: Combat
 var seed_value: int
 
 
@@ -33,5 +35,6 @@ func snapshot() -> Dictionary:
 		"map": Rules.MAP_ID, "class_id": Rules.CLASS_ID, "rng": rng,
 		"phase": Phase.keys()[phase], "tick": tick, "wave": wave,
 		"wave_tick": wave_tick, "hp": hp, "cards": cards.snapshot(),
+		"combat": combat.snapshot() if combat else {},
 		"rewards": rewards,
 	}
