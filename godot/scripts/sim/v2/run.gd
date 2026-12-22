@@ -9,15 +9,15 @@ var state: State
 var _entries: Array[Dictionary] = []
 
 
-func _init(run_seed: int) -> void:
-	state = State.new(run_seed)
+func _init(run_seed: int, short_mode := true) -> void:
+	state = State.new(run_seed, short_mode)
 
 
 func journal() -> Dictionary:
 	return {
 		"rules": Rules.RULESET, "version": Rules.LOG_VERSION,
 		"content": Rules.CONTENT_VERSION, "seed": state.seed_value,
-		"tick": state.tick, "entries": _entries.duplicate(true),
+		"short_run": state.short_run, "tick": state.tick, "entries": _entries.duplicate(true),
 	}
 
 
@@ -114,20 +114,22 @@ func advance(budget: int) -> int:
 func _combat_tick() -> void:
 	state.wave_tick += 1
 	var battle := state.combat
-	var leaks := battle.step()
-	if leaks > 0 and state.cards.absorb_normal_leak():
-		leaks -= 1
-	state.hp = maxi(0, state.hp - leaks)
-	if state.hp == 0:
-		state.phase = Phase.LOST
-	elif battle.remaining == 0 and battle.enemies.is_empty():
+	battle.step()
+	for loss in battle.breaches:
+		if loss == 1 and state.cards.absorb_normal_leak():
+			continue
+		state.hp = maxi(0, state.hp - loss)
+		if state.hp == 0:
+			state.phase = Phase.LOST
+			return
+	if battle.remaining == 0 and battle.enemies.is_empty():
 		state.cards.fortified = false
 		state.phase = Phase.RESOLVE
 
 
 func _resolve() -> void:
 	if state.wave == Rules.WAVES:
-		state.phase = Phase.WON
+		state.phase = Phase.WON if state.short_run else Phase.ACT_COMPLETE
 	else:
 		state.cards.generate(state.streams.offers)
 		state.phase = Phase.CHOICE
@@ -147,7 +149,7 @@ func replay(record: Dictionary, speed: int = 1) -> bool:
 	if speed not in [1, 2, 4] or state.tick != 0 or not _entries.is_empty():
 		return false
 	var header := journal()
-	for key in ["rules", "version", "content", "seed"]:
+	for key in ["rules", "version", "content", "seed", "short_run"]:
 		if record.get(key) != header[key]:
 			return false
 	if not record.get("entries") is Array:

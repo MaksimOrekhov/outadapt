@@ -1,16 +1,15 @@
 extends RefCounted
 
 const RULESET := "outadapt.v2"
-const STATE_VERSION := 4
+const STATE_VERSION := 5
 const LOG_VERSION := 4
-const CONTENT_VERSION := 3
+const CONTENT_VERSION := 4
 const SAVE_ROOT := "user://outadapt/v2/"
 const MAP_ID := "map.forest"
 const CLASS_ID := "class.engineer"
 const BALLISTA := "tower.ballista"
 
-# Integration fixture only. Replace with the wave schedule in #25.
-const WAVES := 2
+const WAVES := 10
 const HP := 15
 const STREAMS := {
 	"map": 0x4ab127d8,
@@ -51,9 +50,27 @@ const COMPATIBLE := {
 }
 const REACH := {BALLISTA: 4.0, CANNON: 3.0, BRAZIER: 2.5, FROST: 3.0}
 
-# Fixed-step samples until #25. Times below are simulation ticks at 60 Hz.
-const GROUPS := [[5, 54], [7, 72]]
-const SPAWN_GAP := 16
+# Forest act. Timings in ticks at 60 Hz. Each row is [kind, count, hp, gap].
+const TYPES := {
+	"basic": {"speed": 1.0, "loss": 1, "label": "Жуки"},
+	"fast": {"speed": 1.55, "loss": 1, "label": "Бегуны"},
+	"heavy": {"speed": 0.78, "loss": 2, "label": "Тяжёлые"},
+	"elite": {"speed": 0.88, "loss": 2, "label": "Элита"},
+	"guardian": {"speed": 0.65, "loss": 5, "label": "Страж"},
+}
+const GROUP_PAUSE := 48
+const GROUPS := [
+	[["basic", 5, 54, 16]],
+	[["basic", 7, 72, 16]],
+	[["fast", 6, 48, 18], ["fast", 4, 48, 14]],
+	[["basic", 6, 76, 15], ["heavy", 2, 170, 45]],
+	[["basic", 6, 80, 14], ["elite", 3, 175, 38]],
+	[["heavy", 3, 155, 36], ["basic", 6, 78, 16]],
+	[["basic", 9, 80, 11], ["basic", 6, 85, 12]],
+	[["fast", 8, 65, 18], ["fast", 7, 68, 14]],
+	[["heavy", 3, 190, 32], ["fast", 7, 70, 16], ["basic", 5, 90, 12]],
+	[["basic", 6, 85, 16], ["guardian", 1, 725, 1], ["fast", 6, 78, 18]],
+]
 const STEP := 0.083
 const DAMAGE := {BALLISTA: 24.0, CANNON: 16.0, FROST: 8.0, BRAZIER: 6.0}
 const PERIOD := {BALLISTA: 42, CANNON: 60, FROST: 33, BRAZIER: 66}
@@ -116,3 +133,15 @@ static func modes(kind: String) -> Array:
 	if kind == BALLISTA:
 		result.append("marked")
 	return result
+
+
+# Always build fresh groups so later mutations cannot change the base schedule.
+static func forecast(wave: int) -> Array[Dictionary]:
+	var groups: Array[Dictionary] = []
+	var first := 1
+	for row in GROUPS[wave - 1]:
+		var stats: Dictionary = TYPES[row[0]]
+		groups.append({"kind": row[0], "count": row[1], "hp": row[2], "gap": row[3],
+			"first": first, "speed": stats.speed, "loss": stats.loss})
+		first += (row[1] - 1) * row[3] + GROUP_PAUSE
+	return groups

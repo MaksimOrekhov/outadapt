@@ -3,8 +3,9 @@ extends RefCounted
 const Rules = preload("rules.gd")
 const Cards = preload("cards.gd")
 const Combat = preload("combat.gd")
-enum Phase { PREPARE, COMBAT, RESOLVE, CHOICE, WON, LOST }
+enum Phase { PREPARE, COMBAT, RESOLVE, CHOICE, WON, LOST, ACT_COMPLETE }
 
+var short_run: bool
 var phase := Phase.PREPARE
 var wave := 1
 var tick := 0
@@ -19,7 +20,8 @@ var combat: Combat
 var seed_value: int
 
 
-func _init(run_seed: int) -> void:
+func _init(run_seed: int, short_mode := true) -> void:
+	short_run = short_mode
 	seed_value = run_seed & TDRng.M
 	for key in Rules.STREAMS:
 		streams[key] = TDRng.new(seed_value ^ Rules.STREAMS[key])
@@ -33,7 +35,7 @@ func snapshot() -> Dictionary:
 	return {
 		"rules": Rules.RULESET, "version": Rules.STATE_VERSION,
 		"content": Rules.CONTENT_VERSION, "seed": seed_value,
-		"map": Rules.MAP_ID, "class_id": Rules.CLASS_ID, "rng": rng,
+		"short_run": short_run, "map": Rules.MAP_ID, "class_id": Rules.CLASS_ID, "rng": rng,
 		"phase": Phase.keys()[phase], "tick": tick, "wave": wave,
 		"wave_tick": wave_tick, "hp": hp, "cards": cards.snapshot(),
 		"combat": combat.snapshot() if combat else {},

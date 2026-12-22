@@ -44,8 +44,8 @@ func _cycle(run_seed: int) -> void:
 	check(run.submit(Cmd.ACCEPT, chosen) and not run.submit(Cmd.ACCEPT, chosen), "one reward")
 	check(run.submit(Cmd.START), "second wave")
 	run.advance(1000)
-	check(s.phase == Phase.WON and s.rewards == 1 and s.cards.offers.is_empty(), "win")
-	check(not run.submit(Cmd.ACCEPT) and run.advance(1) == 0, "win terminal")
+	check(s.phase == Phase.CHOICE and s.rewards == 1 and not s.cards.offers.is_empty(), "wave two")
+	check(not run.submit(Cmd.ACCEPT) and run.advance(1) == 0, "waiting for reward")
 	_verify_replay(run)
 	var bad := run.journal()
 	bad.entries[0].action = "sell"
