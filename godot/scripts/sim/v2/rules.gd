@@ -1,7 +1,7 @@
 extends RefCounted
 
 const RULESET := "outadapt.v2"
-const STATE_VERSION := 7
+const STATE_VERSION := 8
 const LOG_VERSION := 4
 const CONTENT_VERSION := 6
 const SAVE_ROOT := "user://outadapt/v2/"

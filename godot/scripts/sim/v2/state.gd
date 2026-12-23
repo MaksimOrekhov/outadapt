@@ -13,6 +13,10 @@ var tick := 0
 var wave_tick := 0
 var hp := Rules.HP
 var rewards := 0
+var leaks: Array[Dictionary] = []
+var damage_by_cell := {}
+var kills := 0
+var last_leak := {}
 var route := TDMap.build(0, Rules.MAP_ID, TDMap.CLASSIC_WAYPOINTS)
 var cards := Cards.new(route)
 var history: Array[Dictionary] = []
@@ -43,5 +47,6 @@ func snapshot() -> Dictionary:
 		"combat": combat.snapshot() if combat else {},
 		"evolution": evolution.snapshot(),
 		"history": history.duplicate(true),
-		"rewards": rewards,
+		"rewards": rewards, "leaks": leaks.duplicate(true), "kills": kills,
+		"damage_by_cell": damage_by_cell.duplicate(), "last_leak": last_leak.duplicate(true),
 	}

@@ -37,45 +37,47 @@ func _capture() -> void:
 	var s = run.state
 	for args in [[1,34],[3,50],[2,35]]:
 		assert(run.submit(C.PLAY,args[0],args[1]))
-	for wave in range(1,6):
-		assert(run.submit(C.START))
-		run.advance(4000)
-		assert(s.phase == Run.Phase.CHOICE)
+	for wave in range(1,11):
+		if wave==3:
+			await _save("ranges")
+		screen._act()
+		assert(s.phase==Run.Phase.COMBAT)
+		if wave in [6,10]:
+			for i in 4000:
+				screen._physics_process(0.016)
+				if s.phase!=Run.Phase.COMBAT:
+					break
+				if wave==6 and i>=120 and s.combat.enemies.any(func(e): return e.cover>0):
+					await _save("battle")
+					break
+				if wave==10 and s.combat.activations.any(func(a): return a.boss and a.action=="break"):
+					await _save("guardian")
+					break
+		run.advance(5000)
+		screen.flashes.clear()
 		screen._refresh()
-		if wave == 5:
+		if wave==10:
+			assert(s.phase==Run.Phase.WON)
+			await _save("results")
+			break
+		assert(s.phase==Run.Phase.CHOICE)
+		screen._select(s.cards.offers[1 if wave<=5 else 0].id)
+		if wave==5:
+			screen.pairs.get_child(2).pressed.emit()
 			await _save("choice")
-		var pair: String = s.evolution.offers[1].id if wave == 5 else ""
-		assert(run.submit(C.ACCEPT,s.cards.offers[1].id,-1,pair))
-		screen._refresh()
-		if wave == 4:
-			assert(s.cards.hand.size()==7)
-			await _save("seven")
-			screen._select(4)
-			screen.cursor = 51
-			screen._inspect()
-			await _save("placement")
-			screen._select(-1)
-	assert(s.cards.hand.size()==8)
-	screen._select(s.cards.hand.back().id)
-	await process_frame
-	await process_frame
-	assert(screen.scroll.scroll_horizontal > 0)
-	await _save("overflow")
-	for card in s.cards.hand.duplicate():
-		if s.cards.hand.size() <= 3:
-			break
-		for cell in [51,57,59,90,100,106,38,34,35,50,53]:
-			var options = run.options(card.id,cell)
-			if not options.is_empty():
-				assert(run.submit(C.PLAY,card.id,cell,options[0]))
-				break
-	screen._select(-1)
-	screen._act()
-	assert(s.phase == Run.Phase.COMBAT)
-	screen._click(34)
-	for i in 350:
-		screen._physics_process(0.016)
-		if i >= 200 and not screen.flashes.is_empty():
-			break
-	await _save("battle")
+			screen._report()
+			await _save("breach")
+			screen._report()
+		screen._act()
+		assert(s.phase==Run.Phase.PREPARE)
+		if wave>=5:
+			for card in s.cards.hand.duplicate():
+				for cell in [51,57,59,90,100,106,38,34,35,50,53]+range(160):
+					var opts = run.options(card.id,cell)
+					if not opts.is_empty():
+						assert(run.submit(C.PLAY,card.id,cell,opts[0]))
+						break
+			screen._refresh()
+			if wave==5:
+				await _save("forecast")
 	quit()

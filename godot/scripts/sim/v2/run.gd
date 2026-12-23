@@ -80,6 +80,7 @@ func _apply(action: String, id: int, cell: int, branch: String) -> bool:
 				return false
 			if not state.cards.can_start():
 				return false
+			state.leaks.clear()
 			state.history.clear()
 			state.combat = State.Combat.new(state.cards, state.route, state.wave, state.evolution)
 			state.combat.observations = state.evolution.stats
@@ -125,10 +126,19 @@ func _combat_tick() -> void:
 	state.wave_tick += 1
 	var battle := state.combat
 	battle.step()
-	for loss in battle.breaches:
-		if loss == 1 and state.cards.absorb_normal_leak():
-			continue
-		state.hp = maxi(0, state.hp - loss)
+	for hit in battle.events:
+		state.damage_by_cell[hit.cell] = state.damage_by_cell.get(hit.cell, 0.0) + hit.damage
+		state.kills += int(hit.kill)
+	for i in battle.breaches.size():
+		var loss := battle.breaches[i]
+		var report := battle.escaped[i]
+		report.wave = state.wave
+		report.absorbed = loss == 1 and state.cards.absorb_normal_leak()
+		report.loss = 0 if report.absorbed else mini(loss, state.hp)
+		state.leaks.append(report)
+		if report.loss > 0:
+			state.last_leak = report
+		state.hp -= report.loss
 		if state.hp == 0:
 			state.phase = Phase.LOST
 			return
