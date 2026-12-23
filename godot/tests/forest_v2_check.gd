@@ -41,9 +41,23 @@ func _campaign(run_seed: int, passed: bool, short_mode := true) -> void:
 			for i in group.count:
 				expected.append({"id": expected.size() + 1, "tick": group.first + i * group.gap,
 					"kind": group.kind, "loss": group.loss})
+		var preview := run.forecast()
+		check(preview.size() == expected.size(), "no extra enemies")
+		for row in preview:
+			var base: Dictionary = expected[row.id - 1]
+			check(base.kind == row.kind and base.loss == row.loss, "original composition")
+			if wave <= 5:
+				check(row.traits.is_empty() and base.tick == row.tick, "unchanged early waves")
 		check(run.submit(C.START), "manual start")
 		run.advance(4000)
-		check(s.combat.arrivals == expected, "forecast wave %d" % wave)
+		var actual := []
+		for row in preview:
+			if row.id in s.combat.cancelled:
+				check(row.retinue and s.combat.boss_dead, "only unspawned retinue")
+				continue
+			actual.append({"id": row.id, "tick": row.tick, "kind": row.kind, "loss": row.loss,
+				"traits": row.traits, "boss": row.boss, "retinue": row.retinue})
+		check(s.combat.arrivals == actual, "forecast wave %d" % wave)
 		if wave == 5:
 			check(expected.back().kind == "elite", "elite squad")
 		if wave == 10:
@@ -61,6 +75,7 @@ func _campaign(run_seed: int, passed: bool, short_mode := true) -> void:
 				break
 	check(s.phase == (Phase.WON if short_mode else Phase.ACT_COMPLETE), "act boundary")
 	check(s.combat.guardian_passed == passed and s.hp == (10 if passed else 15), "guardian")
+	check(s.evolution.history.size() == 1 and R.STARTING_HAND.size() + s.rewards == 15, "budget")
 	check(s.rewards == 9 and s.cards.offers.is_empty(), "no tenth draft")
 	check(not run.submit(C.START) and not run.submit(C.ACCEPT) and run.advance(4) == 0, "locked")
 	var record: Dictionary = JSON.parse_string(JSON.stringify(run.journal()))

@@ -81,7 +81,7 @@ func _apply(action: String, id: int, cell: int, branch: String) -> bool:
 			if not state.cards.can_start():
 				return false
 			state.history.clear()
-			state.combat = State.Combat.new(state.cards, state.route, state.wave)
+			state.combat = State.Combat.new(state.cards, state.route, state.wave, state.evolution)
 			state.combat.observations = state.evolution.stats
 			state.phase = Phase.COMBAT
 		Cmd.ACCEPT:
@@ -184,3 +184,7 @@ func replay(record: Dictionary, speed: int = 1) -> bool:
 		if not submit(entry.action, int(entry.id), int(entry.cell), entry.branch):
 			return false
 	return _advance_to(record.get("tick"), speed)
+
+
+func forecast() -> Array:
+	return State.Combat.Schedule.build(Rules.forecast(state.wave), state.evolution.history)

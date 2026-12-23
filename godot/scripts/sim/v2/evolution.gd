@@ -193,3 +193,15 @@ func _displaces(plan: Array, groups: Array) -> bool:
 		if plan[i].size() < before[i].size():
 			return true
 	return false
+
+
+func boosted(tower: Dictionary) -> Dictionary:
+	var gun := tower.duplicate(true)
+	gun.reach_bonus = 0.0
+	gun.rate_bonus = 0.0
+	if gun.kind != R.GENERATOR:
+		for pair in history:
+			match pair.bonus.id:
+				"reach": gun.reach_bonus += pair.bonus.amount
+				"rate": gun.rate_bonus += pair.bonus.amount
+	return gun
