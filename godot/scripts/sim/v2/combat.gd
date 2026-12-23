@@ -3,6 +3,8 @@ extends RefCounted
 const R = preload("rules.gd")
 const Cards = preload("cards.gd")
 const Observations = preload("observations.gd")
+const Schedule = preload("schedule.gd")
+const Evolution = preload("evolution.gd")
 var observations: Observations
 
 var enemies: Array[Dictionary] = []
@@ -13,23 +15,34 @@ var tick := 0
 var remaining := 0
 var groups: Array[Dictionary]
 var arrivals: Array[Dictionary] = []
-var group_index := 0
-var in_group := 0
+var queue: Array
+var cursor := 0
+var activations := []
+var cancelled := []
+var boss_dead := false
+var bonuses := []
+var direct_bonus := 0.0
+var hunter_bonus := 0.0
 var guardian_passed := false
 var breaches: Array[int] = []
 var serial := 0
 var route: TDMap
 
 
-func _init(cards: Cards, path: TDMap, wave: int) -> void:
+func _init(cards: Cards, path: TDMap, wave: int, evolution := Evolution.new()) -> void:
 	route = path
 	groups = R.forecast(wave)
-	for group in groups:
-		remaining += group.count
+	queue = Schedule.build(groups, evolution.history)
+	remaining = queue.size()
+	for pair in evolution.history:
+		bonuses.append(pair.bonus)
+		match pair.bonus.id:
+			"direct": direct_bonus += pair.bonus.amount
+			"hunter": hunter_bonus += pair.bonus.amount
 	var cells := cards.towers.keys()
 	cells.sort()
 	for cell in cells:
-		var t: Dictionary = cards.towers[cell].duplicate(true)
+		var t: Dictionary = evolution.boosted(cards.towers[cell])
 		t.merge({"at": Vector2(Cards.position(cell)) + Vector2.ONE * 0.5,
 			"cell": cell, "speed": 1.0, "ready": 0, "shots": 0, "charge": 0, "coils": []})
 		guns[cell] = t
@@ -38,7 +51,8 @@ func _init(cards: Cards, path: TDMap, wave: int) -> void:
 
 func snapshot() -> Dictionary:
 	return {"tick": tick, "remaining": remaining, "arrivals": arrivals.duplicate(true),
-		"group": group_index, "in_group": in_group, "guardian_passed": guardian_passed, "serial": serial,
+		"queue": queue.duplicate(true), "cursor": cursor, "activations": activations.duplicate(true),
+		"cancelled": cancelled.duplicate(), "boss_dead": boss_dead, "guardian_passed": guardian_passed, "serial": serial,
 		"guns": guns.duplicate(true), "enemies": enemies.duplicate(true), "zones": zones.duplicate(true)}
 
 
@@ -65,7 +79,8 @@ func _connect_generators() -> void:
 func spawn(hp: float, distance := 0.0, cover := 0) -> Dictionary:
 	serial += 1
 	var e := {"id": serial, "kind": "basic", "speed": 1.0, "loss": 1, "hp": hp, "max_hp": hp, "d": distance, "at": route.pos_at(distance),
-		"cover": cover, "mark": 0, "slows": {}, "brittle": 0, "burn": 0, "source": -1,
+		"traits": [], "boss": "", "dash": -1, "moulted": false, "cocoon": false,
+		"born": tick, "cover": cover, "mark": 0, "slows": {}, "brittle": 0, "burn": 0, "source": -1,
 		"forge": 0, "spread": 0, "spread_source": -1, "next_burn": 0}
 	enemies.append(e)
 	return e
@@ -133,6 +148,12 @@ func _hit(gun: Dictionary, e: Dictionary, amount: float, tag: String) -> void:
 		return
 	var main := tag == "main"
 	var direct: bool = gun.kind in [R.BALLISTA, R.FROST] and tag in ["main", "repeat", "pierce"]
+	var extra := direct_bonus if direct else 0.0
+	if e.kind in ["heavy", "guardian"]:
+		extra += hunter_bonus
+	amount *= 1.0 + extra
+	if e.cocoon:
+		amount *= R.COCOON_FACTOR
 	var plates: int = e.cover
 	var marked := false
 	if direct and e.cover > 0:
@@ -140,6 +161,8 @@ func _hit(gun: Dictionary, e: Dictionary, amount: float, tag: String) -> void:
 		amount *= R.COVER_FACTOR
 	if main and gun.branch == "siege":
 		e.cover = 0
+	if plates > e.cover:
+		_log(e, "shell", "break")
 	if gun.kind in [R.BALLISTA, R.CANNON] and e.forge > tick:
 		amount *= R.FORGE_BONUS
 	if main and gun.kind == R.BALLISTA:
@@ -157,6 +180,8 @@ func _hit(gun: Dictionary, e: Dictionary, amount: float, tag: String) -> void:
 	if gun.kind == R.FROST:
 		var until: int = tick + R.SLOW_TIME[mini(gun.level, 2) - 1]
 		e.slows[gun.cell] = until
+		if "dash" in e.traits and e.dash < 0:
+			_warn(e)
 		if gun.branch == "brittle":
 			e.brittle = until
 	var dealt := minf(e.hp, amount)
@@ -166,6 +191,8 @@ func _hit(gun: Dictionary, e: Dictionary, amount: float, tag: String) -> void:
 		"removed": plates - e.cover, "marked": marked, "kill": e.hp <= 0})
 	if observations:
 		observations.hit(e, events.back(), route.length)
+	if e.hp <= 0 and e.kind == "guardian":
+		_cancel_retinue()
 	if e.hp <= 0 and e.spread > tick:
 		var other := _near(e.at, R.SPREAD_RADIUS)
 		if not other.is_empty():
@@ -233,6 +260,16 @@ func shoot(gun: Dictionary, e: Dictionary) -> void:
 			_heat(zones.back())
 	if R.DOUBLE in gun.mods and gun.shots % R.EXTRA_EVERY == 0:
 		_hit(gun, e, damage * 0.5, "repeat")
+	# Bonus hits never call shoot, increment counters or trigger generator charge.
+	for bonus in bonuses:
+		if bonus.id == "repeat" and gun.shots % bonus.every == 0:
+			var next := e if e.hp > 0 else target(gun)
+			if not next.is_empty():
+				_hit(gun, next, damage, "repeat")
+		elif bonus.id == "neighbor":
+			var other := _near(e.at, R.NEIGHBOR_RADIUS, [e.id])
+			if not other.is_empty():
+				_hit(gun, other, damage * bonus.amount, "neighbor")
 	for cell in gun.coils:
 		_charge(guns[cell], e.at)
 
@@ -243,22 +280,78 @@ func _heat(zone: Dictionary) -> void:
 			_ignite(guns[zone.cell], e, true)
 
 
+func _log(e: Dictionary, key: String, action: String) -> void:
+	activations.append({"tick": tick, "id": e.id, "mutation": key, "action": action,
+		"boss": e.kind == "guardian", "position": e.at})
+
+
+func _warn(e: Dictionary) -> void:
+	e.dash = tick + R.DASH_DELAY
+	_log(e, "dash", "warning")
+
+
+func _activate(e: Dictionary, key: String) -> void:
+	_log(e, key, "start")
+	match key:
+		"shell": e.cover = 1
+		"cocoon": e.cocoon = true
+		"dash":
+			if e.kind == "guardian":
+				_warn(e)
+
+
+func _cancel_retinue() -> void:
+	if boss_dead:
+		return
+	boss_dead = true
+	for i in range(cursor, queue.size()):
+		if queue[i].retinue:
+			cancelled.append(queue[i].id)
+			remaining -= 1
+
+
 func _spawn_due() -> void:
-	if remaining == 0:
+	while cursor < queue.size() and queue[cursor].id in cancelled:
+		cursor += 1
+	if remaining == 0 or tick != queue[cursor].tick:
 		return
-	var group := groups[group_index]
-	if tick != group.first + in_group * group.gap:
-		return
+	var row: Dictionary = queue[cursor]
+	var group := groups[row.group]
 	var e := spawn(group.hp)
-	e.kind = group.kind
+	e.id = row.id
+	e.kind = row.kind
 	e.speed = group.speed
-	e.loss = group.loss
-	arrivals.append({"id": e.id, "tick": tick, "kind": e.kind, "loss": e.loss})
+	e.loss = row.loss
+	e.traits = row.traits.duplicate()
+	e.boss = row.boss
+	if not e.boss.is_empty():
+		_activate(e, e.boss)
+	for key in e.traits:
+		_activate(e, key)
+	arrivals.append({"id": e.id, "tick": tick, "kind": e.kind, "loss": e.loss,
+		"traits": e.traits.duplicate(), "boss": e.boss, "retinue": row.retinue})
 	remaining -= 1
-	in_group += 1
-	if in_group == group.count:
-		group_index += 1
-		in_group = 0
+	cursor += 1
+
+
+func _update_traits(e: Dictionary) -> void:
+	if e.cocoon:
+		var expired: bool = tick - e.born >= R.BOSS_COCOON if e.kind == "guardian" else e.d >= route.length / 3.0
+		if expired:
+			e.cocoon = false
+			_log(e, "cocoon", "end")
+	if not e.moulted and ("molt" in e.traits or e.boss == "molt") and e.d >= route.length * 0.5:
+		e.moulted = true
+		e.burn = 0
+		e.forge = 0
+		e.spread = 0
+		e.next_burn = 0
+		_log(e, "molt", "cleanse")
+	if e.dash >= 0:
+		if e.dash == tick:
+			_log(e, "dash", "boost")
+		elif tick == e.dash + R.DASH_TIME:
+			_log(e, "dash", "end")
 
 
 func step() -> void:
@@ -266,6 +359,8 @@ func step() -> void:
 	events.clear()
 	breaches.clear()
 	_spawn_due()
+	for e in enemies:
+		_update_traits(e)
 	for zone in zones.duplicate():
 		if zone.end <= tick:
 			zones.erase(zone)
@@ -288,7 +383,8 @@ func step() -> void:
 		var reduction := slow(e)
 		if observations:
 			observations.travel(e, reduction > 0)
-		e.d += R.STEP * e.speed * (1.0 - reduction)
+		var rushing: bool = e.dash >= 0 and tick >= e.dash and tick < e.dash + R.DASH_TIME
+		e.d += R.STEP * e.speed * (1.0 - reduction) * (R.DASH_SPEED if rushing else 1.0)
 		e.at = route.pos_at(e.d)
 		if e.d >= route.length:
 			breaches.append(e.loss)

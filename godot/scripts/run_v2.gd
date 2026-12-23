@@ -131,7 +131,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if selected >= 0 and run.state.cards.towers.has(target) and not choices.is_empty():
 		for card in run.state.cards.hand:
 			if card.id == selected and card.kind == R.RANGE:
-				var base: Dictionary = run.state.cards.towers[target]
+				var base := run.state.evolution.boosted(run.state.cards.towers[target])
 				var upgraded := base.duplicate(true)
 				upgraded.mods.append(R.RANGE)
 				if preview_cell != target:
@@ -162,7 +162,7 @@ func _physics_process(_delta: float) -> void:
 		advanced = true
 		if run.state.phase in [Phase.COMBAT, Phase.RESOLVE]:
 			for hit in run.state.combat.events:
-				if hit.tag in ["main", "chain", "repeat"]:
+				if hit.tag in ["main", "chain", "repeat", "neighbor"]:
 					flashes.append(hit)
 	if advanced:
 		flashes = flashes.filter(func(hit): return run.state.wave_tick - hit.tick < 9)
@@ -188,6 +188,31 @@ func _button(title: String, callback: Callable) -> void:
 	row.add_child(button)
 
 
+func _preview() -> String:
+	var groups := PackedStringArray()
+	var last := ""
+	var count := 0
+	var loss := 0
+	for entry in run.forecast():
+		var label: String = R.TYPES[entry.kind].label
+		for trait_id in entry.traits:
+			label += " · " + Run.State.Evolution.TRAITS[trait_id][0]
+		if entry.retinue:
+			label += " · свита"
+		if entry.boss != "":
+			label += " · " + Run.State.Evolution.TRAITS[entry.boss][0]
+		if label != last:
+			if count > 0:
+				groups.append("%s ×%d (−%d)" % [last, count, loss])
+			last = label
+			loss = entry.loss
+			count = 0
+		count += 1
+	if count > 0:
+		groups.append("%s ×%d (−%d)" % [last, count, loss])
+	return " → ".join(groups)
+
+
 func _refresh() -> void:
 	_status()
 	var s := run.state
@@ -205,10 +230,9 @@ func _refresh() -> void:
 	hint.text = ""
 	match s.phase:
 		Phase.PREPARE:
-			var groups := PackedStringArray()
-			for group in R.forecast(s.wave):
-				groups.append("%s ×%d (−%d)" % [R.TYPES[group.kind].label, group.count, group.loss])
-			forecast.text = "Потери за проход одного врага   " + " → ".join(groups)
+			forecast.text = _preview()
+			if not s.evolution.history.is_empty():
+				forecast.text = s.evolution.history[0].bonus.label + "   |   " + forecast.text
 			action.text = "Запустить волну"
 			action.disabled = not s.cards.can_start()
 			hint.text = "Выберите карту и подсвеченную клетку. Для старта нужна атакующая башня у дороги."
@@ -234,7 +258,7 @@ func _refresh() -> void:
 			action.text = "Подтвердить"
 			action.disabled = selected == -1
 			if not s.evolution.offers.is_empty():
-				hint.text = "Выберите карту внизу и одну пару до конца забега. В прототипе эффекты пока не применяются."
+				hint.text = "Выберите карту внизу и одну пару до конца забега. Страж унаследует выбранную мутацию."
 				action.disabled = action.disabled or pair_id.is_empty()
 				for pair in s.evolution.offers:
 					_pair_button(pair)
@@ -301,6 +325,13 @@ func _draw() -> void:
 			var color := Color.ORANGE if e.burn > s.wave_tick else Color.INDIAN_RED
 			var radius: int = {"fast": 8, "heavy": 13, "elite": 14, "guardian": 18}.get(e.kind, 11)
 			draw_circle(point, radius, color)
+			if e.cover > 0 or e.cocoon:
+				draw_arc(point, radius + 4, 0, TAU, 28, Color.GOLD if e.cover else Color.VIOLET, 3)
+			if e.dash >= 0 and s.wave_tick < e.dash + R.DASH_TIME:
+				draw_circle(point, 6, Color.YELLOW if s.wave_tick < e.dash else Color.WHITE)
+			if not e.traits.is_empty() or e.boss != "":
+				var key: String = e.boss if e.boss != "" else e.traits[0]
+				draw_string(ThemeDB.fallback_font, point + Vector2(-5, 6), Run.State.Evolution.TRAITS[key][0].left(1))
 			if radius > 11:
 				draw_circle(point, radius, Color.BISQUE, false, 3)
 			if s.combat.slow(e) > 0:

@@ -1,9 +1,9 @@
 extends RefCounted
 
 const RULESET := "outadapt.v2"
-const STATE_VERSION := 6
+const STATE_VERSION := 7
 const LOG_VERSION := 4
-const CONTENT_VERSION := 5
+const CONTENT_VERSION := 6
 const SAVE_ROOT := "user://outadapt/v2/"
 const MAP_ID := "map.forest"
 const CLASS_ID := "class.engineer"
@@ -67,10 +67,10 @@ const GROUPS := [
 	[["basic", 6, 76, 15], ["heavy", 2, 170, 45]],
 	[["basic", 6, 80, 14], ["elite", 3, 175, 38]],
 	[["heavy", 3, 155, 36], ["basic", 6, 78, 16]],
-	[["basic", 9, 80, 11], ["basic", 6, 85, 12]],
-	[["fast", 8, 65, 18], ["fast", 7, 68, 14]],
+	[["basic", 9, 80, 11], ["basic", 5, 85, 12], ["heavy", 1, 155, 1]],
+	[["fast", 8, 65, 18], ["fast", 6, 68, 14], ["heavy", 1, 170, 1]],
 	[["heavy", 3, 190, 32], ["fast", 7, 70, 16], ["basic", 5, 90, 12]],
-	[["basic", 6, 85, 16], ["guardian", 1, 725, 1], ["fast", 6, 78, 18]],
+	[["basic", 5, 85, 16], ["heavy", 1, 190, 1], ["guardian", 1, 725, 1], ["fast", 6, 78, 18]],
 ]
 const STEP := 0.083
 const DAMAGE := {BALLISTA: 24.0, CANNON: 16.0, FROST: 8.0, BRAZIER: 6.0}
@@ -95,6 +95,14 @@ const PIERCE_EXTRA := 2
 const BLAST := [1.1, 1.7]
 const SECOND_OFFSET := 1.6
 const SECOND_DAMAGE := 0.65
+const PAIR_GAP := 48
+const IN_PAIR := 8
+const COCOON_FACTOR := 0.65
+const BOSS_COCOON := 180
+const DASH_DELAY := 60
+const DASH_TIME := 120
+const DASH_SPEED := 1.6
+const NEIGHBOR_RADIUS := 2.5
 const COVER_FACTOR := 0.3
 const SLOW := 0.35
 const SLOW_CAP := 0.60
@@ -113,7 +121,7 @@ const SPREAD_RADIUS := 2.0
 static func reach(tower: Dictionary) -> float:
 	if tower.kind == GENERATOR:
 		return AURA_RADIUS[mini(tower.level, 2) - 1]
-	return REACH[tower.kind] + (LONG_GAIN if RANGE in tower.mods else 0.0)
+	return (REACH[tower.kind] + (LONG_GAIN if RANGE in tower.mods else 0.0)) * (1.0 + tower.get("reach_bonus", 0.0))
 
 
 static func period(tower: Dictionary, speed: float = 1.0) -> int:
@@ -122,7 +130,7 @@ static func period(tower: Dictionary, speed: float = 1.0) -> int:
 	var ticks: int = PERIOD[tower.kind]
 	if tower.kind == BALLISTA and tower.level >= 2:
 		ticks = FAST_BOLT
-	return ceili(ticks * (LONG_COST if RANGE in tower.mods else 1.0) / speed)
+	return ceili(ticks * (LONG_COST if RANGE in tower.mods else 1.0) / (speed * (1.0 + tower.get("rate_bonus", 0.0))))
 
 
 static func modes(kind: String) -> Array:
