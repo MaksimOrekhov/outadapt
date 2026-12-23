@@ -221,6 +221,11 @@ func _resume_from_front() -> void:
 
 func _front_action(action: String, slot: int) -> void:
 	match action:
+		"cards_v2":
+			if _run_started and _autosave() != OK:
+				front.message("Не удалось сохранить текущий забег.", true)
+				return
+			get_tree().change_scene_to_file("res://scenes/run_v2.tscn")
 		"continue":
 			if _run_started and game.phase != "over":
 				_resume_from_front()

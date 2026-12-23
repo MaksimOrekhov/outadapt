@@ -104,6 +104,8 @@ func _ui() -> void:
 	scene._unhandled_input(click)
 	check(not scene.undo_button.disabled, "enabled after building")
 	scene._unhandled_input(click)
+	check(scene.aim.visible and scene.run.state.history.size() == 1, "inspect without changing priority")
+	scene._unhandled_input(click)
 	scene.undo_button.pressed.emit()
 	check(scene.run.state.cards.towers.size() == 1, "button undoes priority only")
 	scene.row.get_child(0).pressed.emit()

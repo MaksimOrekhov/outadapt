@@ -126,6 +126,7 @@ func home(active: bool, text := "") -> void:
 	var resume := _button("Продолжить", "play", func(): action_requested.emit("continue", latest), true, not active and latest < 0)
 	resume.tooltip_text = "Вернуться к текущему забегу" if active else "Загрузить последнее сохранение"
 	var new_game := _button("Новая игра", "wave", new_game_page, not active and latest < 0)
+	_button("Карточный забег 2.0  ·  10 волн", "wave", func(): action_requested.emit("cards_v2", -1))
 	_button("Сохранить игру", "info", func(): slots(true), false, not active)
 	_button("Загрузить игру", "help", func(): slots(false))
 	var done := TDMeta.achievements.size()
