@@ -25,6 +25,7 @@ var direct_bonus := 0.0
 var hunter_bonus := 0.0
 var guardian_passed := false
 var breaches: Array[int] = []
+var escaped: Array[Dictionary] = []
 var serial := 0
 var route: TDMap
 
@@ -186,6 +187,9 @@ func _hit(gun: Dictionary, e: Dictionary, amount: float, tag: String) -> void:
 			e.brittle = until
 	var dealt := minf(e.hp, amount)
 	e.hp -= dealt
+	# Burning can tick long after a target has left a firing arc.
+	if tag != "burn" and dealt > 0:
+		e.last_hit = {"cell": gun.cell, "kind": gun.kind, "distance": e.d, "tick": tick}
 	events.append({"tick": tick, "cell": gun.cell, "kind": gun.kind, "target": e.id,
 		"position": e.at, "distance": e.d, "tag": tag, "direct": direct, "damage": dealt,
 		"removed": plates - e.cover, "marked": marked, "kill": e.hp <= 0})
@@ -358,6 +362,7 @@ func step() -> void:
 	tick += 1
 	events.clear()
 	breaches.clear()
+	escaped.clear()
 	_spawn_due()
 	for e in enemies:
 		_update_traits(e)
@@ -388,6 +393,7 @@ func step() -> void:
 		e.at = route.pos_at(e.d)
 		if e.d >= route.length:
 			breaches.append(e.loss)
+			escaped.append({"id": e.id, "kind": e.kind, "tick": tick, "last": e.get("last_hit", {})})
 			if e.kind == "guardian":
 				guardian_passed = true
 			enemies.remove_at(i)

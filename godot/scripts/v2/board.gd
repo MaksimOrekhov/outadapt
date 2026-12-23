@@ -224,8 +224,7 @@ func _draw() -> void:
 		draw_rect(Rect2(bar,Vector2(32*e.hp/e.max_hp,4)),Color("56d5c7"))
 		var key: String = e.boss if e.boss!="" else (e.traits[0] if not e.traits.is_empty() else "")
 		if key != "":
-			draw_circle(bar-Vector2(5,-2),10,Color("191e22"))
-			draw_string(ThemeDB.fallback_font,bar+Vector2(-10,7),hud.E.TRAITS[key][0].left(1),0,-1,14,GOLD)
+			hud.guide.badge(self,bar-Vector2(6,-2),key,12)
 	for hit in hud.flashes:
 		var a := center(hit.cell)
 		var b: Vector2 = ORIGIN+hit.position*CELL
