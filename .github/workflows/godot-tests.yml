@@ -55,6 +55,28 @@ jobs:
             unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
           fi
 
+      - name: Render card campaign on Linux
+        if: runner.os == 'Linux'
+        working-directory: godot
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          G="$RUNNER_TEMP/godot/${{ matrix.binary }}"
+          chmod +x "$G"
+          "$G" --headless --import >import.log 2>&1
+          export CAPTURE_DIR="$RUNNER_TEMP/card-captures"
+          for size in 1280x720 1920x1080; do
+            timeout 90 xvfb-run -a -s "-screen 0 2048x1200x24" "$G" --audio-driver Dummy --resolution "$size" --script tests/capture_v2.gd
+          done
+
+      - name: Upload card campaign screenshots
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: card-captures
+          path: ${{ runner.temp }}/card-captures/*.png
+          if-no-files-found: error
+
       - name: Run headless checks
         working-directory: godot
         run: |
