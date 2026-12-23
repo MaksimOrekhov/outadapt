@@ -2,6 +2,8 @@ extends RefCounted
 
 const R = preload("rules.gd")
 const Cards = preload("cards.gd")
+const Observations = preload("observations.gd")
+var observations: Observations
 
 var enemies: Array[Dictionary] = []
 var zones: Array[Dictionary] = []
@@ -162,6 +164,8 @@ func _hit(gun: Dictionary, e: Dictionary, amount: float, tag: String) -> void:
 	events.append({"tick": tick, "cell": gun.cell, "kind": gun.kind, "target": e.id,
 		"position": e.at, "distance": e.d, "tag": tag, "direct": direct, "damage": dealt,
 		"removed": plates - e.cover, "marked": marked, "kill": e.hp <= 0})
+	if observations:
+		observations.hit(e, events.back(), route.length)
 	if e.hp <= 0 and e.spread > tick:
 		var other := _near(e.at, R.SPREAD_RADIUS)
 		if not other.is_empty():
@@ -281,7 +285,10 @@ func step() -> void:
 		if e.hp <= 0:
 			enemies.remove_at(i)
 			continue
-		e.d += R.STEP * e.speed * (1.0 - slow(e))
+		var reduction := slow(e)
+		if observations:
+			observations.travel(e, reduction > 0)
+		e.d += R.STEP * e.speed * (1.0 - reduction)
 		e.at = route.pos_at(e.d)
 		if e.d >= route.length:
 			breaches.append(e.loss)

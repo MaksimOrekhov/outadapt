@@ -1,22 +1,23 @@
 extends RefCounted
 
 const RULESET := "outadapt.v2"
-const STATE_VERSION := 5
+const STATE_VERSION := 6
 const LOG_VERSION := 4
-const CONTENT_VERSION := 4
+const CONTENT_VERSION := 5
 const SAVE_ROOT := "user://outadapt/v2/"
 const MAP_ID := "map.forest"
 const CLASS_ID := "class.engineer"
 const BALLISTA := "tower.ballista"
 
 const WAVES := 10
+const FULL_WAVES := 30
 const HP := 15
 const STREAMS := {
 	"map": 0x4ab127d8,
 	"combat": 0xd69539b1,
 	"offers": 0x58ab2374,
 	"mutations": 0x17ed9032,
-	"relics": 0x82bd70f6,
+	"relics": 0x82bd70f6, # Reserved legacy stream, never used for evolution.
 	"visual": 0xc9746e13,
 }
 

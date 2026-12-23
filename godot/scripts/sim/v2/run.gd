@@ -82,12 +82,22 @@ func _apply(action: String, id: int, cell: int, branch: String) -> bool:
 				return false
 			state.history.clear()
 			state.combat = State.Combat.new(state.cards, state.route, state.wave)
+			state.combat.observations = state.evolution.stats
 			state.phase = Phase.COMBAT
 		Cmd.ACCEPT:
-			if state.phase != Phase.CHOICE or cell != -1 or branch != "":
+			if state.phase != Phase.CHOICE or cell != -1:
+				return false
+			# ACCEPT uses the existing string argument for one complete, frozen pair ID.
+			var pair := state.evolution.find_pair(branch)
+			if State.Evolution.required(state.wave, state.short_run):
+				if pair.is_empty():
+					return false
+			elif branch != "":
 				return false
 			if not state.cards.accept(id):
 				return false
+			if not pair.is_empty():
+				state.evolution.commit(pair)
 			state.combat = null
 			state.rewards += 1
 			state.wave += 1
@@ -128,9 +138,17 @@ func _combat_tick() -> void:
 
 
 func _resolve() -> void:
-	if state.wave == Rules.WAVES:
-		state.phase = Phase.WON if state.short_run else Phase.ACT_COMPLETE
+	if state.wave == (Rules.WAVES if state.short_run else Rules.FULL_WAVES):
+		state.phase = Phase.WON
+	elif state.wave >= Rules.GROUPS.size():
+		state.phase = Phase.ACT_COMPLETE
 	else:
+		if State.Evolution.required(state.wave, state.short_run):
+			if not state.evolution.generate(state.wave, state.cards, state.route,
+					Rules.forecast(state.wave + 1), state.streams.mutations):
+				push_error("No valid evolution draft for wave %d" % state.wave)
+				state.phase = Phase.ACT_COMPLETE
+				return
 		state.cards.generate(state.streams.offers)
 		state.phase = Phase.CHOICE
 

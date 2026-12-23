@@ -30,6 +30,8 @@ var row := HBoxContainer.new()
 var controls := HBoxContainer.new()
 const MODES := {"first": "Первый", "strong": "Сильнейший", "fresh": "Без эффекта", "marked": "Метка"}
 var flashes := []
+var pair_id := ""
+var pairs := VBoxContainer.new()
 var selected := -1
 var target := -1
 var preview_cell := -1
@@ -58,6 +60,8 @@ func _ready() -> void:
 	panel.add_child(forecast)
 	row.position = ORIGIN + Vector2(0, TDConfig.ROWS * CELL + 12)
 	add_child(row)
+	pairs.position = Vector2(32, 176)
+	add_child(pairs)
 	_refresh()
 
 
@@ -66,7 +70,9 @@ func _act() -> void:
 		Phase.PREPARE:
 			run.submit(C.START)
 		Phase.CHOICE:
-			run.submit(C.ACCEPT, selected)
+			if not run.submit(C.ACCEPT, selected, -1, pair_id):
+				return
+			pair_id = ""
 		Phase.WON, Phase.LOST:
 			run = Run.new(run.state.seed_value)
 	_select(-1)
@@ -185,6 +191,9 @@ func _button(title: String, callback: Callable) -> void:
 func _refresh() -> void:
 	_status()
 	var s := run.state
+	for button in pairs.get_children():
+		pairs.remove_child(button)
+		button.queue_free()
 	for button in row.get_children():
 		row.remove_child(button)
 		button.queue_free()
@@ -224,6 +233,11 @@ func _refresh() -> void:
 			hint.text = "Выберите награду и подтвердите выбор."
 			action.text = "Подтвердить"
 			action.disabled = selected == -1
+			if not s.evolution.offers.is_empty():
+				hint.text = "Выберите карту внизу и одну пару до конца забега. В прототипе эффекты пока не применяются."
+				action.disabled = action.disabled or pair_id.is_empty()
+				for pair in s.evolution.offers:
+					_pair_button(pair)
 			_cards(s.cards.offers)
 		Phase.WON, Phase.LOST:
 			action.text = "Повторить"
@@ -235,6 +249,19 @@ func _refresh() -> void:
 			hint.text = "Нажмите на башню для смены приоритета."
 			action.disabled = true
 	queue_redraw()
+
+
+func _pair_button(pair: Dictionary) -> void:
+	var evo = Run.State.Evolution
+	var button := Button.new()
+	button.text = "%s%s риск · %s · %s (%d)\n%s · Страж %s" % [
+		"✓ " if pair_id == pair.id else "", evo.RISKS[pair.risk], pair.bonus.label,
+		evo.TRAITS[pair.mutation][0], pair.carriers.size(), pair.reason, pair.boss]
+	button.tooltip_text = pair.answer
+	button.pressed.connect(func():
+		pair_id = pair.id
+		_refresh())
+	pairs.add_child(button)
 
 
 func _release() -> void:

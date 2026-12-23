@@ -52,7 +52,8 @@ func _campaign(run_seed: int, passed: bool, short_mode := true) -> void:
 			check(false, "early exit wave %d" % wave)
 			return
 		var card := s.cards.offers[0]
-		check(run.submit(C.ACCEPT, card.id), "reward")
+		var pair_id: String = s.evolution.offers[0].id if wave == 5 else ""
+		check(run.submit(C.ACCEPT, card.id, -1, pair_id), "reward")
 		for cell in layout + range(160):
 			var options := run.options(card.id, cell)
 			if not options.is_empty():
