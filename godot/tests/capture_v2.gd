@@ -60,6 +60,8 @@ func _capture() -> void:
 	screen.scroll.scroll_horizontal = 128
 	await _save("overflow")
 	for card in s.cards.hand.duplicate():
+		if s.cards.hand.size() <= 3:
+			break
 		for cell in [51,57,59,90,100,106,38,34,35,50,53]:
 			var options = run.options(card.id,cell)
 			if not options.is_empty():

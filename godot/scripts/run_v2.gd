@@ -72,7 +72,7 @@ var aim := Button.new()
 var drop := Button.new()
 var history := Button.new()
 var fold := Button.new()
-var short_name := ""
+var ornament := Control.new()
 var reading := false
 var folded := false
 var pressed_id := -1
@@ -129,8 +129,11 @@ func _ready() -> void:
 		var panel := Panel.new()
 		panel.add_theme_stylebox_override("panel",box(INK,EDGE))
 		put(panel,rect)
-	label(life,Rect2(32,14,138,48),27,IVORY,true)
-	label(info,Rect2(177,14,378,48),23,IVORY,true)
+	ornament.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	put(ornament,Rect2(0,0,1600,900))
+	ornament.draw.connect(_trim)
+	label(life,Rect2(32,14,168,48),24,IVORY,true)
+	label(info,Rect2(213,14,373,48),21,IVORY,true)
 	put(controls,Rect2(0,0,1600,900))
 	controls.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	put(action,Rect2(1233,778,323,70),controls)
@@ -146,7 +149,7 @@ func _ready() -> void:
 	undo_button.text = "Отменить   Ctrl+Z"
 	put(undo_button,Rect2(1233,711,323,48),controls)
 	undo_button.pressed.connect(_undo)
-	put(history,Rect2(1210,16,260,46))
+	put(history,Rect2(1115,16,348,46))
 	history.pressed.connect(_history)
 	var menu := Button.new()
 	menu.text = "Меню"
@@ -174,7 +177,7 @@ func _ready() -> void:
 	style(fold)
 	label(hand_title,Rect2(32,695,253,34),20,GOLD,true)
 	label(hint,Rect2(283,694,915,35),17,MUTED)
-	put(scroll,Rect2(32,740,888,151))
+	put(scroll,Rect2(168,740,888,151))
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	scroll.follow_focus = true
@@ -185,6 +188,31 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_layout)
 	_layout()
 	_refresh()
+
+
+func _trim() -> void:
+	var c := ornament
+	c.draw_line(Vector2(190,21),Vector2(190,58),EDGE,1)
+	c.draw_line(Vector2(1234,211),Vector2(1555,211),EDGE,1)
+	c.draw_line(Vector2(32,732),Vector2(1195,732),Color("584c3d"),1)
+	for x in [1234,1555]:
+		c.draw_set_transform(Vector2(x,211),PI/4)
+		c.draw_rect(Rect2(-3,-3,6,6),GOLD)
+	c.draw_set_transform(Vector2.ZERO)
+	if forecast.visible and run.state.phase in [Phase.PREPARE,Phase.COMBAT]:
+		var groups := R.forecast(run.state.wave)
+		var x := 1246.0
+		for group in groups:
+			board.sprite(c,"custom_enemies/ground/"+Board.BUGS[group.kind],Vector2(x+28,588),Vector2(66,66),Color.WHITE,0,64)
+			c.draw_string(heading,Vector2(x,643),"×%d" % group.count,HORIZONTAL_ALIGNMENT_CENTER,56,17,GOLD)
+			x += 78
+	if not scroll.visible:
+		return
+	for x in [84,1134]:
+		for i in 3:
+			c.draw_set_transform(Vector2(x+(i-1)*15,805),PI/4)
+			c.draw_rect(Rect2(-3,-3,6,6),EDGE if i!=1 else GOLD)
+	c.draw_set_transform(Vector2.ZERO)
 
 
 func _layout() -> void:
@@ -226,6 +254,8 @@ func _fold() -> void:
 func _act() -> void:
 	match run.state.phase:
 		Phase.PREPARE:
+			if preview_cell >= 0 or run.options(selected,target).size() > 1:
+				return
 			if not run.submit(C.START):
 				return
 		Phase.CHOICE:
@@ -241,10 +271,15 @@ func _act() -> void:
 func _select(id: int) -> void:
 	preview_cell = -1
 	selected = id
+	key_cursor = false
 	target = -1
 	reading = false
 	cursor = -1
 	_refresh()
+	if id >= 0:
+		for i in row.get_child_count():
+			if row.get_child(i).get_meta("id",-1)==id:
+				scroll.set_deferred("scroll_horizontal",maxi(0,(i-6)*128))
 
 
 func _play(branch: String) -> void:
@@ -315,11 +350,12 @@ func _key(event: InputEventKey) -> bool:
 		return true
 	if key in [KEY_LEFT,KEY_UP,KEY_RIGHT,KEY_DOWN]:
 		if cursor < 0:
-			cursor = 72
+			cursor = 88
 		else:
 			var step: int = {KEY_LEFT:-1,KEY_UP:-16,KEY_RIGHT:1,KEY_DOWN:16}[key]
 			if not (step == -1 and cursor%16==0 or step == 1 and cursor%16==15):
-				cursor = clampi(cursor + step,0,159)
+				if cursor + step >= 0 and cursor + step < 160:
+					cursor += step
 		key_cursor = true
 		_inspect()
 		return true
@@ -327,7 +363,7 @@ func _key(event: InputEventKey) -> bool:
 		return false
 	if key >= KEY_1 and key <= KEY_8 and key-KEY_1 < row.get_child_count():
 		var b: Button = row.get_child(key-KEY_1)
-		if not b.disabled:
+		if not b.disabled and not folded:
 			b.pressed.emit()
 			scroll.set_deferred("scroll_horizontal",maxi(0,(key-KEY_1-6)*128))
 		return true
@@ -384,6 +420,8 @@ func _click(id: int) -> void:
 	cursor = id
 	var same := target == id
 	target = id
+	if id != preview_cell:
+		preview_cell = -1
 	if selected < 0 or run.state.phase != Phase.PREPARE:
 		if same and run.state.phase != Phase.CHOICE:
 			_priority()
@@ -393,6 +431,7 @@ func _click(id: int) -> void:
 	if choices == [""]:
 		if card_kind() == R.RANGE and preview_cell != id:
 			preview_cell = id
+			action.disabled = true
 			hint.text = "Проверьте радиус и темп. Повторите клик для установки."
 			_inspect()
 			return
@@ -484,6 +523,7 @@ func _stats(t: Dictionary, cell: int) -> String:
 
 
 func _inspect() -> void:
+	ornament.queue_redraw()
 	board.queue_redraw()
 	var s := run.state
 	forecast.hide()
@@ -587,6 +627,7 @@ func _refresh() -> void:
 	history.text = "Эволюция   ·   %d" % s.evolution.history.size()
 	style(history)
 	forecast.text = "Состав волны   ·   вход слева\n\n" + _preview()
+	forecast.add_theme_font_size_override("font_size",16 if forecast.text.count("\n")>6 else 18)
 	if not s.evolution.history.is_empty():
 		var last: Dictionary = s.evolution.history.back()
 		history.text = E.TRAITS[last.mutation][0]+"   ·   История"
@@ -603,6 +644,7 @@ func _refresh() -> void:
 			if selected >= 0 and target >= 0:
 				var branches := run.options(selected,target)
 				if branches.size() > 1:
+					action.disabled = true
 					hint.text = "Выберите специализацию III уровня"
 					for branch in branches:
 						_button(LABELS[branch],_play.bind(branch))
@@ -611,7 +653,7 @@ func _refresh() -> void:
 				_cards(s.cards.hand)
 		Phase.CHOICE:
 			hand_title.text = "Награда"
-			action.text = "К награде" if folded else "Подтвердить"
+			action.text = "Выбор приостановлен" if folded else "Подтвердить"
 			action.disabled = selected < 0 or folded
 			hint.text = "Выберите одну карту. Подтвердите выбор пробелом или кнопкой справа."
 			if not s.evolution.offers.is_empty():
@@ -632,6 +674,8 @@ func _refresh() -> void:
 			_cards(s.cards.hand)
 	pairs.visible = not folded
 	scroll.visible = not folded
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.modulate = Color("ffffff99") if s.phase == Phase.COMBAT else Color.WHITE
 	_inspect()
 
@@ -658,13 +702,20 @@ func _cards(cards: Array) -> void:
 	for card in cards:
 		var b := Button.new()
 		var kind: String = card.kind
+		b.set_meta("id",card.id)
 		b.custom_minimum_size = Vector2(120,128)
 		b.disabled = run.state.phase not in [Phase.PREPARE,Phase.CHOICE]
 		style(b)
 		var chosen: bool = selected == card.id
-		b.add_theme_stylebox_override("normal",box(Color("41403a") if chosen else FACE,GOLD if chosen else EDGE,8,3 if chosen else 1))
+		b.add_theme_stylebox_override("normal",box(Color("4a4030") if chosen else FACE,GOLD if chosen else EDGE,8,3 if chosen else 1))
+		if chosen:
+			b.add_theme_stylebox_override("hover",box(Color("4a4030"),GOLD,8,3))
 		b.tooltip_text = LABELS[kind]+"\n"+DESCRIPTIONS[kind]
+		var number := row.get_child_count()+1
 		b.draw.connect(func():
+			b.draw_string(ThemeDB.fallback_font,Vector2(8,20),str(number),0,-1,14,MUTED)
+			if chosen:
+				b.draw_string(ThemeDB.fallback_font,Vector2(94,21),"✓",0,-1,18,GOLD)
 			board.icon(b,kind,Vector2(60,47))
 			b.draw_line(Vector2(10,89),Vector2(110,89),EDGE)
 			var name_text: String = {R.UPGRADE:"Улучшение",R.DOUBLE:"Механизм"}.get(kind,LABELS[kind])
