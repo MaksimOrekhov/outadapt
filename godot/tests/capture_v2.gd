@@ -57,7 +57,9 @@ func _capture() -> void:
 			screen._select(-1)
 	assert(s.cards.hand.size()==8)
 	screen._select(s.cards.hand.back().id)
-	screen.scroll.scroll_horizontal = 128
+	await process_frame
+	await process_frame
+	assert(screen.scroll.scroll_horizontal > 0)
 	await _save("overflow")
 	for card in s.cards.hand.duplicate():
 		if s.cards.hand.size() <= 3:

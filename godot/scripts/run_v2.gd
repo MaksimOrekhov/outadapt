@@ -80,6 +80,8 @@ var start_pos := Vector2.ZERO
 var dragging := false
 var heading := SystemFont.new()
 var key_cursor := false
+var previous_card := Button.new()
+var next_card := Button.new()
 
 
 func box(bg: Color, edge: Color, corner := 6, width := 1) -> StyleBoxFlat:
@@ -182,12 +184,22 @@ func _ready() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	scroll.follow_focus = true
 	scroll.add_child(row)
+	for b in [previous_card,next_card]:
+		var left: bool = b == previous_card
+		b.text = "◀" if left else "▶"
+		style(b)
+		put(b,Rect2(55 if left else 1105,781,58,50))
+		b.pressed.connect(_scroll_by.bind(-128 if left else 128))
 	row.add_theme_constant_override("separation",8)
 	put(pairs,Rect2(245,221,730,0))
 	pairs.add_theme_constant_override("separation",10)
 	get_viewport().size_changed.connect(_layout)
 	_layout()
 	_refresh()
+
+
+func _scroll_by(delta: int) -> void:
+	scroll.scroll_horizontal += delta
 
 
 func _trim() -> void:
@@ -206,7 +218,7 @@ func _trim() -> void:
 			board.sprite(c,"custom_enemies/ground/"+Board.BUGS[group.kind],Vector2(x+28,588),Vector2(66,66),Color.WHITE,0,64)
 			c.draw_string(heading,Vector2(x,643),"×%d" % group.count,HORIZONTAL_ALIGNMENT_CENTER,56,17,GOLD)
 			x += 78
-	if not scroll.visible:
+	if not scroll.visible or previous_card.visible:
 		return
 	for x in [84,1134]:
 		for i in 3:
@@ -279,7 +291,14 @@ func _select(id: int) -> void:
 	if id >= 0:
 		for i in row.get_child_count():
 			if row.get_child(i).get_meta("id",-1)==id:
-				scroll.set_deferred("scroll_horizontal",maxi(0,(i-6)*128))
+				_reveal(id,i)
+
+
+func _reveal(id: int, index: int) -> void:
+	# Hand layout is recalculated by the containers at the end of this frame.
+	await get_tree().process_frame
+	if selected == id and is_inside_tree():
+		scroll.scroll_horizontal = maxi(0,(index-6)*128)
 
 
 func _play(branch: String) -> void:
@@ -365,7 +384,7 @@ func _key(event: InputEventKey) -> bool:
 		var b: Button = row.get_child(key-KEY_1)
 		if not b.disabled and not folded:
 			b.pressed.emit()
-			scroll.set_deferred("scroll_horizontal",maxi(0,(key-KEY_1-6)*128))
+
 		return true
 	match key:
 		KEY_ESCAPE: _cancel()
@@ -526,6 +545,7 @@ func _inspect() -> void:
 	ornament.queue_redraw()
 	board.queue_redraw()
 	var s := run.state
+	detail.add_theme_font_size_override("font_size",16 if s.cards.hand.size()>7 or s.evolution.history.size()>0 else 18)
 	forecast.hide()
 	detail.show()
 	drop.visible = not reading and s.phase==Phase.PREPARE and selected>=0 and s.cards.hand.size()>R.HAND_LIMIT
@@ -562,6 +582,8 @@ func _inspect() -> void:
 		for mod in t.mods:
 			mods.append(LABELS[mod])
 		detail.text = _stats(t,id) + "\n\n" + DESCRIPTIONS[t.kind] + "\n\nМодификаторы  %d / 3\n" % t.mods.size() + " · ".join(mods)
+		if not s.evolution.history.is_empty():
+			detail.text += "\n\n" + s.evolution.history[0].bonus.label
 		aim.visible = id==target and not R.modes(t.kind).is_empty() and s.phase in [Phase.PREPARE,Phase.COMBAT]
 		aim.text = "Цель   ·   " + MODES[t.get("mode","first")] + "    ↻"
 	else:
@@ -674,6 +696,8 @@ func _refresh() -> void:
 			_cards(s.cards.hand)
 	pairs.visible = not folded
 	scroll.visible = not folded
+	previous_card.visible = not folded and row.get_child_count() > R.HAND_LIMIT
+	next_card.visible = previous_card.visible
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.modulate = Color("ffffff99") if s.phase == Phase.COMBAT else Color.WHITE

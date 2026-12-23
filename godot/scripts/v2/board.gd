@@ -93,15 +93,11 @@ func _landscape() -> void:
 	for i in 96:
 		var pos := Vector2(rng.randf_range(70,1170),rng.randf_range(115,643))
 		var cell := Vector2i(((pos-ORIGIN)/CELL).floor())
-		if not hud.run.state.route.cells.has(cell):
+		if not hud.run.state.route.cells.has(cell) and pos.distance_to(ORIGIN+(Vector2(cell)+Vector2.ONE*0.5)*CELL)<28:
 			sprite(c, "biomes/props/forest_" + ["bush_v4","rock1_v4","rock2_v4","bush_v4","mushrooms"][i%5], pos, Vector2.ONE*rng.randf_range(22,56))
-	for x in [125,355,610,855,1080]:
-		var y := 310 if x%2 else 476
+	for x in [126,405,630,846,1080]:
+		var y := 264 if x == 405 or x == 126 else 432
 		var pos := Vector2(x,y)
-		if x == 125:
-			pos.x = 120
-		if x >= 855:
-			pos.y = 473
 		for i in 4:
 			sprite(c,"biomes/props/forest_"+["bush_v4","oak_v4","rock1_v4","bush_v4"][i],
 				pos+Vector2(i*32-43,rng.randf_range(-8,8)),Vector2.ONE*(83 if i==1 else 52),Color("aec9ba"))
@@ -110,6 +106,8 @@ func _landscape() -> void:
 			if x in range(2,23) and y in range(2,13):
 				continue
 			var pos := Vector2(x*52+rng.randf_range(-18,18),y*53+rng.randf_range(-10,10))
+			if pos.distance_to(Vector2(957,188)) < 80:
+				continue
 			var kind: String = ["pine_v4","oak_v4","bush_v4","rock2_v4"][rng.randi_range(0,3)]
 			sprite(c, "biomes/props/forest_"+kind, pos, Vector2.ONE*rng.randf_range(80,140), Color("#abc3b7"))
 	sprite(c,"biomes/portal",line[0]+Vector2(-30,-16),Vector2(116,116),Color.WHITE,0,128)
