@@ -11,7 +11,7 @@ const RED := Color("ff9878")
 const RISK := [Board.GREEN, GOLD, RED]
 const MARK := {"shell":"⬟","scatter":"⁙","dash":"»","escort":"◆","molt":"≈","cocoon":"◉"}
 const EFFECT := {
-	"shell":"Первый удар слабее на %d%%" % roundi(100*(1-R.COVER_FACTOR)),
+	"shell":"Первый прямой удар слабее на %d%%" % roundi(100*(1-R.COVER_FACTOR)),
 	"scatter":"Рой разделится на пары",
 	"dash":"После замедления — рывок",
 	"escort":"Впереди тяжёлого идёт охрана",
@@ -21,6 +21,7 @@ const EFFECT := {
 var hud
 var tips := true
 var report := false
+var offset := 0
 
 
 func line(c, x, y, w, value, size := 18, color := PAPER, serif := false):
@@ -59,7 +60,7 @@ func offer(b: Button, pair: Dictionary, index: int):
 	b.draw_line(Vector2(24,5),Vector2(332,5),color,4)
 	line(b,8,42,340,"F%d    /    %s РИСК" % [index+1,E.RISKS[pair.risk].to_upper()],17,color)
 	line(b,12,91,332,pair.bonus.label,24,PAPER,true)
-	line(b,8,120,340,"всем башням",16,ASH)
+	line(b,8,120,340,"для всей обороны",16,ASH)
 	b.draw_line(Vector2(24,161),Vector2(332,161),hud.EDGE,1)
 	badge(b,Vector2(178,161),key,26)
 	line(b,12,220,332,E.TRAITS[key][0],24,GOLD,true)
@@ -85,7 +86,7 @@ func evidence(data: Dictionary) -> String:
 
 func latest() -> Dictionary:
 	var s = hud.run.state
-	return s.leaks.back() if not s.leaks.is_empty() else s.last_leak
+	return s.leaks[-1-offset] if not s.leaks.is_empty() else s.last_leak
 
 
 func point(s, d: float) -> Vector2:
@@ -107,12 +108,15 @@ func breach(s):
 		draw_circle(b,10,INK)
 		draw_circle(b,6,GOLD)
 	plate(Rect2(327,88,555,44))
-	line(self,335,117,539,"Последний прорыв   /   Волна %d   ·   %s   ·   −%d ♥" % [leak.wave,R.TYPES[leak.kind].label,leak.loss],19,GOLD)
+	line(self,335,117,539,"Прорыв №%d   /   Волна %d   ·   %s   ·   −%d ♥" % [leak.id,leak.wave,R.TYPES[leak.kind].label,leak.loss],19,GOLD)
 
 
 func summary(s):
 	plate(Rect2(217,141,774,470))
-	line(self,240,198,728,hud.hint.text,28,GOLD,true)
+	var outcome := "Крепость пала"
+	if s.phase==hud.Phase.WON:
+		outcome = "Крепость устояла. " + ("Страж прошёл." if s.combat.guardian_passed else "Страж уничтожен.")
+	line(self,240,198,728,outcome,28,GOLD,true)
 	line(self,240,248,728,"Волна %d    /    Убито %d    /    Крепость %d ♥" % [s.wave,s.kills,s.hp],21)
 	draw_line(Vector2(270,279),Vector2(938,279),hud.EDGE,1)
 	line(self,240,316,728,"ЛУЧШИЕ БАШНИ   /   УРОН",16,ASH)
@@ -136,8 +140,18 @@ func combat(s):
 		draw_arc(at,23+age*0.7,0,TAU,48,Color(GOLD,1-age/42.0),3,true)
 		badge(self,at-Vector2(0,32+age),event.mutation,14)
 		if event.action=="break":
+			for i in 6:
+				var dir := Vector2.from_angle(i*TAU/6.0)
+				var shard := at+dir*(18+age*0.9)
+				draw_line(shard,shard+dir*6,Color(GOLD,1-age/42.0),3,true)
 			draw_line(at-Vector2(11,21+age),at-Vector2(-11,43+age),RED,3,true)
 	for e in s.combat.enemies:
+		if e.d>s.route.length*0.85:
+			var gate := point(s,s.route.length)-Vector2(0,55)
+			draw_circle(gate,18,RED)
+			line(self,gate.x-16,gate.y+9,32,"!",26,INK,true)
+		if tips and s.wave==6 and not s.combat.activations.is_empty() and e.id==s.combat.activations[0].id and s.wave_tick-e.born<90:
+			draw_arc(Board.ORIGIN+e.at*Board.CELL,37,0,TAU,48,GOLD,2,true)
 		if e.kind!="guardian":
 			continue
 		plate(Rect2(324,86,560,56))
@@ -156,9 +170,24 @@ func _draw():
 	elif s.phase in [hud.Phase.WON,hud.Phase.LOST]:
 		summary(s)
 	elif s.phase==hud.Phase.CHOICE and not hud.folded and not s.evolution.offers.is_empty():
-		draw_rect(Rect2(0,80,1205,602),Color("101719e9"))
+		draw_rect(Rect2(0,80,1205,602),Color("101719be"))
 		line(self,50,132,1100,"Гонка эволюций",34,GOLD,true)
 		line(self,50,170,1100,evidence(s.evolution.stats.data),20)
-		line(self,50,203,1100,"ВОЛНЫ 1–5    /    ВЫБЕРИТЕ УСИЛЕНИЕ И МУТАЦИЮ ДО КОНЦА ЗАБЕГА",16,ASH)
+		line(self,50,203,1100,"ИТОГИ ВОЛН 1–5    ·    БОНУС И МУТАЦИЯ ДЕЙСТВУЮТ ДО КОНЦА ЗАБЕГА",16,ASH)
 	elif s.phase==hud.Phase.COMBAT:
 		combat(s)
+	elif tips and s.phase==hud.Phase.PREPARE:
+		if s.wave==1 and s.cards.towers.is_empty() and hud.selected in [-1,1]:
+			for cell in range(160):
+				if cell>=32 and not hud.run.options(1,cell).is_empty():
+					draw_arc(hud.board.center(cell),19,0,TAU,48,GOLD,3,true)
+					break
+		elif s.wave==3 and hud.selected<0 and hud.target<0:
+			for cell in s.cards.towers:
+				var gun: Dictionary = s.evolution.boosted(s.cards.towers[cell])
+				if gun.kind in R.REACH and gun.kind!=R.GENERATOR:
+					draw_set_transform(hud.board.center(cell),0,Vector2(1,Board.CELL.y/Board.CELL.x))
+					var radius: float = R.reach(gun)*Board.CELL.x
+					draw_circle(Vector2.ZERO,radius,Color(Board.GREEN,0.09))
+					draw_arc(Vector2.ZERO,radius,0,TAU,80,Board.GREEN,1.5,true)
+					draw_set_transform(Vector2.ZERO)

@@ -38,6 +38,8 @@ func _capture() -> void:
 	for args in [[1,34],[3,50],[2,35]]:
 		assert(run.submit(C.PLAY,args[0],args[1]))
 	for wave in range(1,11):
+		if wave==3:
+			await _save("ranges")
 		screen._act()
 		assert(s.phase==Run.Phase.COMBAT)
 		if wave in [6,10]:

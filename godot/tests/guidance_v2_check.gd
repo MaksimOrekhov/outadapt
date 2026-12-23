@@ -37,7 +37,19 @@ func _checks() -> void:
 	scene._refresh()
 	check(s.hp==5 and s.leaks.size()>0 and not s.last_leak.last.is_empty(),"last hit")
 	check(scene.guide.evidence(s.evolution.stats.data).contains("%"),"evidence")
-	_key(scene,KEY_T)
+	await process_frame
+	for button in [scene.tips,scene.review]:
+		var at = button.get_global_rect().get_center()
+		for pressed in [true,false]:
+			var event = InputEventMouseButton.new()
+			event.position = at
+			event.button_index = MOUSE_BUTTON_LEFT
+			event.pressed = pressed
+			root.push_input(event,true)
+	check(not scene.guide.tips and scene.guide.report,"mouse controls above panels")
+	_key(scene,KEY_RIGHT)
+	check(scene.guide.offset==1,"other leak")
+	_key(scene,KEY_ESCAPE)
 	_key(scene,KEY_2)
 	_key(scene,KEY_F3)
 	var pair = scene.pair_id

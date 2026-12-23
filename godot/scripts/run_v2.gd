@@ -132,11 +132,6 @@ func _ready() -> void:
 	add_child(board)
 	guide.hud = self
 	add_child(guide)
-	put(tips,Rect2(1011,17,95,44))
-	tips.pressed.connect(_tips)
-	put(review,Rect2(1233,711,323,48))
-	style(review)
-	review.pressed.connect(_report)
 	for rect in [Rect2(0,0,1600,79),Rect2(1210,94,370,571),Rect2(0,683,1600,217)]:
 		var panel := Panel.new()
 		panel.add_theme_stylebox_override("panel",box(INK,EDGE))
@@ -161,6 +156,11 @@ func _ready() -> void:
 	undo_button.text = "Отменить   Ctrl+Z"
 	put(undo_button,Rect2(1233,711,323,48),controls)
 	undo_button.pressed.connect(_undo)
+	put(tips,Rect2(1011,17,95,44))
+	tips.pressed.connect(_tips)
+	put(review,Rect2(1233,711,323,48))
+	style(review)
+	review.pressed.connect(_report)
 	put(history,Rect2(1115,16,348,46))
 	history.pressed.connect(_history)
 	var menu := Button.new()
@@ -232,7 +232,7 @@ func _trim() -> void:
 			board.sprite(c,"custom_enemies/ground/"+Board.BUGS[group.kind],Vector2(x+28,588),Vector2(66,66),Color.WHITE,0,64)
 			c.draw_string(heading,Vector2(x,643),"×%d" % group.count,HORIZONTAL_ALIGNMENT_CENTER,56,17,GOLD)
 			x += 78
-	if not scroll.visible or previous_card.visible:
+	if not scroll.visible or previous_card.visible or row.get_child_count()==0:
 		return
 	for x in [84,1134]:
 		for i in 3:
@@ -280,13 +280,15 @@ func _tips() -> void:
 func _report() -> void:
 	if not review.visible:
 		return
+	guide.offset = 0
 	guide.report = not guide.report
 	_refresh()
 
 
 func _fold() -> void:
 	if guide.report:
-		_report()
+		guide.offset = (guide.offset+1)%maxi(1,run.state.leaks.size())
+		_refresh()
 		return
 	folded = not folded
 	_refresh()
@@ -404,6 +406,8 @@ func _key(event: InputEventKey) -> bool:
 			_report()
 		return true
 	if guide.report:
+		if key==KEY_RIGHT and not event.echo:
+			_fold()
 		return true
 	if event.is_command_or_control_pressed() and (key == KEY_Z or event.physical_keycode == KEY_Z):
 		if not event.echo:
@@ -600,7 +604,9 @@ func _inspect() -> void:
 	var kind := card_kind()
 	if guide.report:
 		var leak := guide.latest()
-		fold.hide()
+		fold.visible = s.leaks.size()>1
+		fold.text = "Другой прорыв   →"
+		hand_title.text = "Разбор"
 		caption.text = "РАЗБОР   /   ВОЛНА %d" % leak.wave
 		title.text = R.TYPES[leak.kind].label
 		detail.text = "Укрепление поглотило удар." if leak.absorbed else "Крепость потеряла %d здоровья." % leak.loss
@@ -636,6 +642,10 @@ func _inspect() -> void:
 				detail.text += "\n\nПосле применения\n" + _stats(t,id)
 		elif kind in R.BRANCHES:
 			detail.text += "\n\n" + _stats(s.evolution.boosted({"kind":kind,"level":1,"branch":"","mods":[]}),-1)
+		if s.phase==Phase.CHOICE and not s.evolution.offers.is_empty():
+			detail.text += "\n\nВолна 6"
+			for group in R.forecast(s.wave+1):
+				detail.text += "\n%s   ×%d" % [R.TYPES[group.kind].label,group.count]
 	elif id in s.cards.towers:
 		var t := s.evolution.boosted(s.cards.towers[id])
 		caption.text = "БАШНЯ   /   УРОВЕНЬ %d" % t.level
@@ -751,10 +761,9 @@ func _refresh() -> void:
 					_pair_button(pair)
 			_cards(s.cards.offers)
 		Phase.WON, Phase.LOST:
+			hand_title.text = "Итоги"
 			action.text = "Повторить"
-			hint.text = "Крепость пала."
-			if s.phase == Phase.WON:
-				hint.text = "Крепость устояла. " + ("Страж прошёл (−5)." if s.combat.guardian_passed else "Страж уничтожен.")
+
 		_:
 			action.text = "Волна идёт"
 			hint.text = "Выберите башню для осмотра   ·   P смена цели     Пробел пауза     F1–F3 скорость"
@@ -772,16 +781,18 @@ func _refresh() -> void:
 	elif folded:
 		hint.text = "Esc   /   Вернуться к выбору. Карта и пара сохранены."
 	elif guide.tips and not over and target<0:
-		if s.phase==Phase.PREPARE and s.cards.towers.is_empty():
+		if s.phase==Phase.PREPARE and s.wave==1 and s.cards.towers.is_empty() and selected in [-1,1]:
 			hint.text = "Нажмите 1 для выбора баллисты. Поставьте её на зелёную точку у дороги."
-		elif s.phase==Phase.PREPARE and s.wave==1:
+		elif s.phase==Phase.PREPARE and s.wave==1 and s.cards.hand.any(func(card): return card.kind==R.BALLISTA) and s.cards.towers.values().any(func(t): return t.kind==R.BALLISTA):
 			hint.text = "Вторая такая же карта на башне повысит её уровень. На пустой клетке появится новая башня."
-		elif s.phase==Phase.PREPARE and s.wave==2:
-			hint.text = "Наведите башню на клетку. Там, где радиусы пересекаются, врага могут атаковать обе башни."
+		elif s.phase==Phase.PREPARE and s.wave==3:
+			hint.text = "Зоны обстрела пересекаются? Обе башни смогут атаковать врага на общем участке дороги."
 		elif s.phase==Phase.CHOICE and not s.evolution.offers.is_empty():
-			hint.text = "Выберите карту внизу и целую пару (F1–F3). Оба эффекта сохранятся до конца забега."
+			hint.text = "Выберите карту и пару (F1–F3). На шестой волне ищите знак мутации над врагами."
 		elif s.phase==Phase.COMBAT and s.wave==6:
 			hint.text = "Золотой знак отмечает носителя мутации. Вспышка кольца показывает срабатывание."
+	if not guide.report and s.phase in [Phase.WON,Phase.LOST]:
+		hint.text = "Повторить забег на той же карте   /   Пробел"
 	pairs.visible = not folded and not guide.report
 	scroll.visible = not folded and not guide.report
 	previous_card.visible = not folded and row.get_child_count() > R.HAND_LIMIT
@@ -821,7 +832,8 @@ func _cards(cards: Array) -> void:
 		b.disabled = run.state.phase not in [Phase.PREPARE,Phase.CHOICE]
 		style(b)
 		var chosen: bool = selected == card.id
-		b.add_theme_stylebox_override("normal",box(Color("4a4030") if chosen else FACE,GOLD if chosen else EDGE,8,3 if chosen else 1))
+		var lesson: bool = guide.tips and run.state.phase==Phase.PREPARE and selected<0 and run.state.wave==1 and kind==R.BALLISTA and row.get_child_count()==0
+		b.add_theme_stylebox_override("normal",box(Color("4a4030") if chosen else FACE,GOLD if chosen or lesson else EDGE,8,3 if chosen or lesson else 1))
 		if chosen:
 			b.add_theme_stylebox_override("hover",box(Color("4a4030"),GOLD,8,3))
 		b.tooltip_text = LABELS[kind]+"\n"+DESCRIPTIONS[kind]
