@@ -49,6 +49,7 @@ var _run_points: int = 0
 var _new_record: bool = false
 var front: TDFrontMenu
 var _run_started := false
+var _front_save_failed := false
 var _run_id := ""
 var _tutorial_seen := false
 var selected_tower: TDGame.Tower = null
@@ -200,6 +201,7 @@ func _show_front() -> void:
 	wave_report = {}
 	_banner_queue = []
 	var save_error := _autosave()
+	_front_save_failed = save_error != OK
 	_close_popovers()
 	drawer.visible = false
 	tutorial_step = -1
@@ -222,8 +224,9 @@ func _resume_from_front() -> void:
 func _front_action(action: String, slot: int) -> void:
 	match action:
 		"cards_v2":
-			if _run_started and _autosave() != OK:
-				front.message("Не удалось сохранить текущий забег.", true)
+			# The legacy run was saved on entering the menu. Never rewrite it here.
+			if _run_started and _front_save_failed:
+				front.message("Сначала сохраните текущий забег в свободный слот.", true)
 				return
 			get_tree().change_scene_to_file("res://scenes/run_v2.tscn")
 		"continue":
@@ -255,6 +258,7 @@ func _front_action(action: String, slot: int) -> void:
 				return
 			var error := TDSave.write(slot, game, _session_snapshot())
 			if error == OK:
+				_front_save_failed = false
 				front.home(true, "Игра сохранена в слот %d." % (slot + 1))
 			else:
 				front.message("Не удалось записать сохранение. Проверь свободное место и доступ к папке игры.", true)

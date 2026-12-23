@@ -17,6 +17,9 @@ const LABELS := {
 	"forge": "Горн", "wildfire": "Пожар", "brittle": "Хрупкость", "blizzard": "Метель",
 }
 
+const Slot = preload("sim/v2/slot.gd")
+var slot: Slot
+var saved_key := []
 var run := Run.new(21)
 var speed := 1
 var paused := false
@@ -165,6 +168,7 @@ func _ready() -> void:
 	history.pressed.connect(_history)
 	var menu := Button.new()
 	menu.text = "Меню"
+	menu.tooltip_text = "Забег сохраняется автоматически. F5 — сохранить сейчас."
 	style(menu,false,true)
 	put(menu,Rect2(1480,16,100,46))
 	menu.pressed.connect(_menu)
@@ -205,6 +209,9 @@ func _ready() -> void:
 	pairs.add_theme_constant_override("separation",16)
 	get_viewport().size_changed.connect(_layout)
 	_layout()
+	# Embedded previews and test scenes must never open the player's files.
+	if get_tree().current_scene == self:
+		_open_slot(Slot.new())
 	_refresh()
 
 
@@ -249,12 +256,76 @@ func _layout() -> void:
 	CELL = Board.CELL * scale
 
 
+func _draft() -> Dictionary:
+	if run.state.phase != Phase.CHOICE:
+		return {}
+	return {"card": selected, "pair": pair_id, "folded": folded}
+
+
+func _save_key() -> Array:
+	return [run.get_instance_id(),run.state.tick,run.command_count(),_draft(),guide.tips]
+
+
+func _notice(message: String) -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = "Карточный забег"
+	dialog.dialog_text = message
+	add_child(dialog)
+	dialog.visibility_changed.connect(func():
+		if not dialog.visible:
+			dialog.queue_free())
+	dialog.popup_centered()
+
+
+func _open_slot(store: Slot) -> void:
+	slot = store
+	var restored := slot.restore()
+	if not restored.is_empty():
+		run = restored.run
+		guide.tips = restored.tips
+		selected = restored.draft.get("card",-1)
+		pair_id = restored.draft.get("pair","")
+		folded = restored.draft.get("folded",false)
+		paused = run.state.phase==Phase.COMBAT
+		saved_key = _save_key()
+	else:
+		run.trace_enabled = true
+	if not slot.message.is_empty():
+		_notice(slot.message + ("\nЭтот забег будет без сохранения." if slot.locked else ""))
+
+
+func _persist() -> bool:
+	if not slot or slot.locked:
+		return false
+	var key := _save_key()
+	if key == saved_key:
+		return true
+	if not slot.save(run,_draft(),guide.tips):
+		return false
+	saved_key = key
+	return true
+
+
+func _autosave() -> void:
+	if slot and not slot.locked and not _persist():
+		paused = run.state.phase==Phase.COMBAT
+		_notice(slot.message+"\nПовторите сохранение клавишей F5.")
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_WM_CLOSE_REQUEST,NOTIFICATION_APPLICATION_PAUSED]:
+		_persist()
+
+
 func _menu() -> void:
 	if not paused and run.state.phase == Phase.COMBAT:
 		_pause()
 	var confirm := ConfirmationDialog.new()
 	confirm.title = "Вернуться в меню?"
-	confirm.dialog_text = "Текущий карточный забег не сохранится."
+	if _persist():
+		confirm.dialog_text = "Забег сохранён. При следующем входе вы продолжите с этого места."
+	else:
+		confirm.dialog_text = "Забег не сохранён. Выйти без сохранения?"
 	add_child(confirm)
 	confirm.confirmed.connect(func(): get_tree().change_scene_to_file("res://scenes/main.tscn"))
 	confirm.canceled.connect(confirm.queue_free)
@@ -309,6 +380,7 @@ func _act() -> void:
 			pair_id = ""
 		Phase.WON, Phase.LOST:
 			run = Run.new(run.state.seed_value)
+			run.trace_enabled = slot != null
 			angles.clear()
 	_select(-1)
 
@@ -399,6 +471,14 @@ func _cancel() -> void:
 
 func _key(event: InputEventKey) -> bool:
 	var key := event.keycode
+	if key==KEY_F5 and slot:
+		if not event.echo:
+			if run.state.phase==Phase.COMBAT:
+				paused = true
+				_status()
+				pause_button.text = "Продолжить"
+			_notice("Забег сохранён." if _persist() else slot.message)
+		return true
 	if key in [KEY_ENTER,KEY_KP_ENTER] and run.state.phase==Phase.CHOICE:
 		return true
 	if key==KEY_R or (guide.report and key==KEY_ESCAPE):
@@ -533,6 +613,8 @@ func _physics_process(_delta: float) -> void:
 		if previous != run.state.phase:
 			_refresh()
 		else:
+			if slot and run.state.wave_tick % R.CHECK_INTERVAL < speed:
+				_autosave()
 			_status()
 			board.queue_redraw()
 
@@ -700,6 +782,7 @@ func _preview() -> String:
 
 
 func _refresh() -> void:
+	_autosave()
 	_status()
 	var s := run.state
 	for list in [pairs,row]:

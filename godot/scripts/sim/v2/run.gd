@@ -5,12 +5,34 @@ const State = preload("state.gd")
 const Cmd = preload("commands.gd")
 const Phase = State.Phase
 
+# Only interactive campaigns and replay verification need this trace.
+var trace_enabled := false
+var checkpoints: Array[Dictionary] = []
 var state: State
 var _entries: Array[Dictionary] = []
 
 
 func _init(run_seed: int, short_mode := true) -> void:
 	state = State.new(run_seed, short_mode)
+
+
+func command_count() -> int:
+	return _entries.size()
+
+
+func _checkpoint() -> void:
+	var hash_context := HashingContext.new()
+	hash_context.start(HashingContext.HASH_SHA256)
+	hash_context.update(var_to_bytes(state.snapshot()))
+	var mark := {"tick": state.tick, "commands": command_count(), "wave": state.wave,
+		"phase": state.phase, "hp": state.hp, "digest": hash_context.finish()}
+	if state.phase == Phase.CHOICE:
+		mark.cards = state.cards.offers.duplicate(true)
+		mark.pairs = state.evolution.offers.duplicate(true)
+	if state.combat:
+		mark.progress = state.combat.enemies.map(func(e): return [e.id, e.d])
+		mark.leaks = state.leaks.duplicate(true)
+	checkpoints.append(mark)
 
 
 func journal() -> Dictionary:
@@ -45,6 +67,8 @@ func submit(action: String, id: int = -1, cell: int = -1, branch: String = "") -
 	if not before.is_empty():
 		state.history.append(before)
 	_entries.append({"tick": state.tick, "action": action, "id": id, "cell": cell, "branch": branch})
+	if trace_enabled and action in [Cmd.START, Cmd.ACCEPT]:
+		_checkpoint()
 	return true
 
 
@@ -113,12 +137,15 @@ func _apply(action: String, id: int, cell: int, branch: String) -> bool:
 func advance(budget: int) -> int:
 	var taken := 0
 	while taken < budget and state.phase in [Phase.COMBAT, Phase.RESOLVE]:
+		var previous := state.phase
 		state.tick += 1
 		taken += 1
 		if state.phase == Phase.COMBAT:
 			_combat_tick()
 		else:
 			_resolve()
+		if trace_enabled and (state.phase != previous or state.tick % Rules.CHECK_INTERVAL == 0):
+			_checkpoint()
 	return taken
 
 
